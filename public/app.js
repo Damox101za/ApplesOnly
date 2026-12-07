@@ -17,6 +17,9 @@ const STORAGE_KEYS = {
   theme: 'lifeTracker.theme',
   background: 'lifeTracker.background',
   taskFormMore: 'lifeTracker.taskFormMore',
+  imports: 'lifeTracker.imports', // history of data imports, for "Undo last import" (synced)
+  remindersShown: 'lifeTracker.remindersShown', // which reminders already went off today (this device)
+  installDismissed: 'lifeTracker.installDismissed', // the install banner was closed (this device)
 };
 
 const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
@@ -71,6 +74,60 @@ function localDateKey(date) {
 
 function todayKey() {
   return localDateKey(new Date());
+}
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// A due date the friendly way: "Today", "Tomorrow", "Due 1 Dec" (with the year
+// when it isn't this year's, e.g. "Due 3 Jan 2027").
+function dueLabel(iso, today = todayKey()) {
+  if (!iso) return '';
+  if (iso === today) return 'Today';
+  const [ty, tm, td] = today.split('-').map(Number);
+  if (iso === localDateKey(new Date(ty, tm - 1, td + 1))) return 'Tomorrow';
+  return `Due ${dayMonth(iso, today)}`;
+}
+
+// "1 Dec", or "3 Jan 2027" when the year isn't this one.
+function dayMonth(iso, today = todayKey()) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${d} ${MONTHS_SHORT[m - 1]}${String(y) !== today.slice(0, 4) ? ` ${y}` : ''}`;
+}
+
+// A habit's or task's reminder time (HH:MM, local), or null.
+function reminderTime(item) {
+  const t = item && item.reminder && item.reminder.time;
+  return typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? t : null;
+}
+
+// " · 60 min · ⏰ 19:00" for the meta line (empty when neither is set).
+function durationAndReminderText(item) {
+  let out = '';
+  if (Number.isInteger(item.minutes) && item.minutes > 0) out += ` · ${item.minutes} min`;
+  if (reminderTime(item)) out += ` · ⏰ ${reminderTime(item)}`;
+  return out;
+}
+
+// A time box for the inline editors; empty means no reminder.
+function reminderInput(item) {
+  const input = document.createElement('input');
+  input.type = 'time';
+  input.className = 'edit-input';
+  input.value = reminderTime(item) || '';
+  input.setAttribute('aria-label', 'Reminder time (optional)');
+  input.title = 'Reminder time (optional)';
+  const el = document.createElement('label');
+  el.className = 'edit-reminder';
+  el.append(Object.assign(document.createElement('span'), { textContent: 'Remind at' }), input);
+  return {
+    el,
+    input,
+    apply(target) {
+      const v = input.value.slice(0, 5);
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) target.reminder = { time: v };
+      else delete target.reminder;
+    },
+  };
 }
 
 function uid() {
@@ -219,6 +276,7 @@ const ICON_PATHS = {
   sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v4M17 5h4"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   'chart-pie': '<path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"/><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/>',
 };
 
@@ -234,9 +292,21 @@ const NAV = [
   { group: 'App', items: [['settings', 'Settings', 'settings']] },
 ];
 
+// On phones these sit in the bottom bar; the rest are one tap away under More.
+const BOTTOM_TABS = ['today', 'tasks', 'habits', 'journal'];
+
 function showTab(tab) {
   const btn = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
   if (!btn) return;
+  document.body.dataset.tab = tab;
+  document.querySelectorAll('.bottom-tab').forEach((b) => {
+    const on = b.dataset.tab === tab || (b.id === 'moreBtn' && !BOTTOM_TABS.includes(tab));
+    b.classList.toggle('active', on);
+    if (on && b.dataset.tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  const moreSheet = document.getElementById('moreSheet');
+  if (moreSheet && moreSheet.open) moreSheet.close();
   document.querySelectorAll('.tab-btn').forEach((b) => {
     b.classList.remove('active');
     b.removeAttribute('aria-current');
@@ -269,7 +339,42 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('.tab-btn');
   if (btn) showTab(btn.dataset.tab);
 });
+
+{
+  const all = NAV.flatMap((g) => g.items);
+  const main = all.filter(([tab]) => BOTTOM_TABS.includes(tab));
+  const rest = all.filter(([tab]) => !BOTTOM_TABS.includes(tab));
+  document.getElementById('bottomNav').innerHTML =
+    main
+      .map(([tab, label, ic]) => `<button type="button" class="bottom-tab" data-tab="${tab}">${icon(ic)}<span>${label}</span></button>`)
+      .join('') +
+    `<button type="button" class="bottom-tab" id="moreBtn" aria-haspopup="dialog" aria-controls="moreSheet">${icon('more')}<span>More</span></button>`;
+  document.getElementById('moreGrid').innerHTML = rest
+    .map(([tab, label, ic]) => `<button type="button" class="more-item" data-tab="${tab}">${icon(ic)}<span>${label}</span></button>`)
+    .join('');
+}
+const moreSheet = document.getElementById('moreSheet');
+document.getElementById('bottomNav').addEventListener('click', (e) => {
+  const btn = e.target.closest('.bottom-tab');
+  if (!btn) return;
+  if (btn.id !== 'moreBtn') return showTab(btn.dataset.tab);
+  // The sidebar's sync status isn't on screen on a phone; show it here.
+  document.getElementById('moreSync').textContent = document.getElementById('syncStatus').textContent;
+  moreSheet.showModal();
+});
+document.getElementById('moreGrid').addEventListener('click', (e) => {
+  const btn = e.target.closest('.more-item');
+  if (btn) showTab(btn.dataset.tab);
+});
+moreSheet.addEventListener('click', (e) => {
+  if (e.target === moreSheet) moreSheet.close(); // tap outside the sheet
+});
 showTab('today');
+// Links like /?tab=tasks (home-screen shortcuts, notifications) open that page.
+{
+  const wanted = new URLSearchParams(location.search).get('tab');
+  if (wanted && wanted !== 'today') showTab(wanted);
+}
 
 // ---------- Undo-delete ----------
 // Deleting an item hides it immediately but defers the actual save+removal
@@ -540,7 +645,7 @@ function renderHabits() {
       <button class="check-btn ${done ? 'done' : ''}" data-id="${escapeHtml(habit.id)}" aria-label="Mark done today">${done ? '✓' : ''}</button>
       <div class="item-main">
         <div class="item-title" data-title>${escapeHtml(habit.name)}</div>
-        <div class="item-meta">🔥 ${escapeHtml(habitStreakText(habit))} · ${escapeHtml(describeFrequency(habitFrequency(habit)))}${habitDueToday(habit) ? '' : ' · not today'}
+        <div class="item-meta">🔥 ${escapeHtml(habitStreakText(habit))} · ${escapeHtml(describeFrequency(habitFrequency(habit)))}${escapeHtml(durationAndReminderText(habit))}${habitDueToday(habit) ? '' : ' · not today'}
           <select class="area-select small" data-area="${escapeHtml(habit.id)}" aria-label="Life area">${areaOptionsHTML(habit.area)}</select>
         </div>
       </div>
@@ -616,7 +721,8 @@ function startHabitEdit(id) {
   input.value = habit.name;
   const freq = createFrequencyControl(habitFrequency(habit));
   freq.el.classList.add('edit');
-  wrap.append(input, freq.el);
+  const remind = reminderInput(habit);
+  wrap.append(input, freq.el, remind.el);
   titleEl.replaceWith(wrap);
   if (metaEl) metaEl.remove();
   input.focus();
@@ -627,6 +733,7 @@ function startHabitEdit(id) {
     if (val) {
       habit.name = val;
       habit.frequency = freq.get();
+      remind.apply(habit);
       save(STORAGE_KEYS.habits, habits);
     }
     renderHabits();
@@ -888,7 +995,10 @@ function renderGoals() {
     const li = document.createElement('li');
     li.className = 'item-card';
     li.dataset.id = goal.id;
-    const dueText = goal.dueDate ? ` · due ${goal.dueDate}` : '';
+    const nowrap = (x) => `<span class="nowrap">${escapeHtml(x)}</span>`;
+    const dueText = goal.dueDate ? ` · ${nowrap(dueLabel(goal.dueDate))}` : '';
+    const startText = goal.startDate && goal.startDate > todayKey() ? ` · ${nowrap(`Starts ${dayMonth(goal.startDate)}`)}` : '';
+    const areaBadge = goal.area ? ` <span class="sync-badge">${escapeHtml(goal.area)}</span>` : '';
     const p = goalProgress(goal);
     const taskText = p.auto ? ` · ${p.done}/${p.total} tasks done` : '';
     const repeatText = p.repeating ? ` · ${p.repeating} repeating not counted` : '';
@@ -899,7 +1009,8 @@ function renderGoals() {
     li.innerHTML = `
       <div class="item-main">
         <div class="item-title" data-title>${escapeHtml(goal.title)}${p.pct >= 100 ? ' 🎉' : ''}</div>
-        <div class="item-meta" data-meta>${p.pct}% complete${escapeHtml(taskText)}${escapeHtml(repeatText)}${dueText}</div>
+        ${goal.description ? `<div class="item-text goal-description">${escapeHtml(goal.description)}</div>` : ''}
+        <div class="item-meta" data-meta>${p.pct}% complete${escapeHtml(taskText)}${escapeHtml(repeatText)}${dueText}${startText}${areaBadge}</div>
         <div class="progress-track"><div class="progress-fill" style="width:${p.pct}%"></div></div>
       </div>
       <div class="goal-controls">
@@ -1494,6 +1605,8 @@ function spawnNextOccurrence(task) {
     goalId: task.goalId,
     projectId: task.projectId,
   });
+  if (reminderTime(task)) next.reminder = { time: reminderTime(task) };
+  if (task.minutes) next.minutes = task.minutes;
   tasks.push(next);
   task.nextTaskId = next.id;
   pushTaskToCalendar(next);
@@ -1517,13 +1630,17 @@ function retractNextOccurrence(task) {
 
 function taskMeta(task, today) {
   const overdue = task.dueDate && task.dueDate < today && task.status !== 'done';
-  const dueText = task.dueDate ? ` · due ${task.dueDate}` : '';
   const label = overdue ? 'Overdue' : TASK_STATUS_LABELS[task.status];
-  return { overdue, dueText, label };
+  return { overdue, label };
 }
 
 function taskMetaHTML(task, today) {
-  const { dueText, label } = taskMeta(task, today);
+  const { label } = taskMeta(task, today);
+  // Each value stays on one line; only the gaps between them may wrap.
+  const parts = [label, task.dueDate && dueLabel(task.dueDate, today),
+    Number.isInteger(task.minutes) && task.minutes > 0 && `${task.minutes} min`,
+    reminderTime(task) && `⏰ ${reminderTime(task)}`].filter(Boolean);
+  const text = parts.map((x) => `<span class="nowrap">${escapeHtml(x)}</span>`).join(' · ');
   const priority = task.priority && PRIORITY_LABELS[task.priority] ? task.priority : 'medium';
   const priorityBadge = `<span class="priority-badge ${priority}">${escapeHtml(PRIORITY_LABELS[priority])}</span>`;
   const repeatBadge = task.recurrence && RECURRENCE_LABELS[task.recurrence]
@@ -1534,7 +1651,7 @@ function taskMetaHTML(task, today) {
   const project = projects.find((p) => p.id === taskProjectId(task));
   const projectBadge = project ? `<span class="sync-badge">📁 ${escapeHtml(project.name)}</span>` : '';
   const syncBadge = task.googleEventId ? '<span class="sync-badge">📅 synced</span>' : '';
-  return `${escapeHtml(label)}${escapeHtml(dueText)} ${priorityBadge}${repeatBadge}${goalBadge}${projectBadge}${syncBadge}`;
+  return `${text} ${priorityBadge}${repeatBadge}${goalBadge}${projectBadge}${syncBadge}`;
 }
 
 function taskCardHTML(task, today) {
@@ -1833,7 +1950,8 @@ function startTaskEdit(id) {
   projectSelect.className = 'edit-input';
   projectSelect.setAttribute('aria-label', 'Project');
   projectSelect.innerHTML = projectOptionsHTML(task.projectId);
-  const controls = [titleInput, dateInput, prioritySelect, repeatSelect, goalSelect, projectSelect];
+  const remind = reminderInput(task);
+  const controls = [titleInput, dateInput, remind.input, prioritySelect, repeatSelect, goalSelect, projectSelect];
   controls.forEach((el) => wrap.appendChild(el));
 
   titleEl.replaceWith(wrap);
@@ -1851,6 +1969,7 @@ function startTaskEdit(id) {
       task.priority = prioritySelect.value;
       task.goalId = goalSelect.value || null;
       task.projectId = projectSelect.value || null;
+      remind.apply(task);
       save(STORAGE_KEYS.tasks, tasks);
       pushTaskToCalendar(task);
       renderDashboard();
@@ -2371,6 +2490,7 @@ async function exportBackup(password = '') {
     money,
     expenses,
     wheelRatings,
+    imports: importLog,
   };
   const json = JSON.stringify(payload, null, 2);
   const body = password ? await protectBackup(json, password) : json;
@@ -2531,7 +2651,7 @@ function confirmImport() {
   if (!pendingImport) return;
   // Have the account keep what it has now as an earlier version first.
   if (window.CloudSync && CloudSync.isEnabled()) CloudSync.keepVersionBeforeNextSave();
-  const previous = { habits, journal, goals, tasks, projects, money, expenses };
+  const previous = { habits, journal, goals, tasks, projects, money, expenses, importLog };
   const migrated = migrate({
     habits: pendingImport.habits,
     journal: pendingImport.journal,
@@ -2555,6 +2675,8 @@ function confirmImport() {
   save(STORAGE_KEYS.projects, projects);
   save(STORAGE_KEYS.money, money);
   save(STORAGE_KEYS.schemaVersion, migrated.schemaVersion);
+  importLog = Array.isArray(pendingImport.imports) ? pendingImport.imports : [];
+  save(STORAGE_KEYS.imports, importLog);
   if (pendingImport.wheelRatings && typeof pendingImport.wheelRatings === 'object') {
     wheelRatings = pendingImport.wheelRatings;
     save(STORAGE_KEYS.wheelRatings, wheelRatings);
@@ -2573,6 +2695,8 @@ function confirmImport() {
     projects = previous.projects;
     money = previous.money;
     expenses = previous.expenses;
+    importLog = previous.importLog;
+    save(STORAGE_KEYS.imports, importLog);
     save(STORAGE_KEYS.expenses, expenses);
     save(STORAGE_KEYS.habits, habits);
     save(STORAGE_KEYS.journal, journal);
@@ -2600,6 +2724,277 @@ document.getElementById('exportBtn').addEventListener('click', () => {
   closeImportPassword();
   exportPanel.classList.add('visible');
   document.getElementById('exportPassword').focus();
+});
+
+// ---------- Import data (applesonly-import format) ----------
+// Adds a plan from JSON (see docs/import-format.md and data-import.js). Only
+// ever adds: existing items and settings are never changed. Each import is
+// recorded, and "Undo last import" removes exactly the items it added (they
+// carry its importBatch id).
+let importLog = loadImportLog();
+let pendingDataImport = null; // { batchId, source, plan }
+
+function loadImportLog() {
+  const list = load(STORAGE_KEYS.imports, []);
+  return Array.isArray(list) ? list.filter((r) => r && typeof r.id === 'string' && typeof r.at === 'number') : [];
+}
+
+function planLists() {
+  return { goals, habits, tasks, journal };
+}
+
+function knownGoalIds() {
+  return goals.flatMap((g) => [g.id, g.importId].filter((v) => v != null).map(String));
+}
+
+const dataImportText = document.getElementById('dataImportText');
+const dataImportErrors = document.getElementById('dataImportErrors');
+const dataImportPreview = document.getElementById('dataImportPreview');
+
+function clearDataImportResult() {
+  pendingDataImport = null;
+  dataImportErrors.hidden = true;
+  dataImportErrors.innerHTML = '';
+  dataImportPreview.classList.remove('visible');
+}
+
+function showDataImportErrors(errors) {
+  const shown = errors.slice(0, 20);
+  const more = errors.length - shown.length;
+  dataImportErrors.innerHTML = `
+    <p><strong>Nothing was imported.</strong> ${errors.length === 1 ? 'Fix this and check again:' : `Fix these ${errors.length} problems and check again:`}</p>
+    <ul>${shown.map((e) => `<li>${escapeHtml(DataImport.formatError(e))}</li>`).join('')}</ul>
+    ${more > 0 ? `<p>…and ${more} more.</p>` : ''}`;
+  dataImportErrors.hidden = false;
+  dataImportErrors.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function checkDataImport(text) {
+  finalizePendingDelete(); // a delete waiting on Undo counts as done
+  clearDataImportResult();
+  const result = DataImport.parse(text, { knownGoalIds: knownGoalIds() });
+  if (!result.ok) return showDataImportErrors(result.errors);
+  const batchId = uid();
+  const plan = DataImport.plan(result.data, planLists(), { batchId, uid });
+  pendingDataImport = { batchId, source: result.data.source, plan };
+
+  const skipped = plan.skipped.length;
+  const from = result.data.source ? `From “${escapeHtml(result.data.source)}”. ` : '';
+  const summary = document.getElementById('dataImportSummary');
+  const confirmBtn = document.getElementById('dataImportConfirmBtn');
+  if (plan.total === 0) {
+    summary.innerHTML = `${from}<strong>Nothing new to add</strong> — all ${skipped} item${skipped === 1 ? ' is' : 's are'} already in your data.`;
+    confirmBtn.hidden = true;
+  } else {
+    summary.innerHTML =
+      `${from}<strong>Will add:</strong> ${escapeHtml(DataImport.describeCounts(plan.counts))}.` +
+      (skipped ? ` <strong>Skipped (already exist):</strong> ${skipped}.` : '') +
+      ' Nothing you already have changes.';
+    confirmBtn.hidden = false;
+  }
+  const details = document.getElementById('dataImportSkipped');
+  details.hidden = skipped === 0;
+  details.open = false;
+  document.getElementById('dataImportSkippedLabel').textContent = `Show what's skipped (${skipped})`;
+  document.getElementById('dataImportSkippedList').innerHTML = plan.skipped
+    .slice(0, 100)
+    .map((s) => `<li>${escapeHtml(s.type)}: ${escapeHtml(s.title)}</li>`)
+    .join('');
+  dataImportPreview.classList.add('visible');
+  dataImportPreview.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function saveCoreLists() {
+  save(STORAGE_KEYS.goals, goals);
+  save(STORAGE_KEYS.habits, habits);
+  save(STORAGE_KEYS.tasks, tasks);
+  save(STORAGE_KEYS.journal, journal);
+}
+
+function renderAfterImport() {
+  renderHabits();
+  renderJournal();
+  renderTasksAndGoals();
+  renderDashboard();
+  renderImportHistory();
+}
+
+function confirmDataImport() {
+  if (!pendingDataImport) return;
+  const { batchId, source, plan } = pendingDataImport;
+  if (window.CloudSync && CloudSync.isEnabled()) CloudSync.keepVersionBeforeNextSave();
+  goals.push(...plan.add.goals);
+  habits.push(...plan.add.habits);
+  tasks.push(...plan.add.tasks);
+  journal.push(...plan.add.journal);
+  saveCoreLists();
+  importLog.push({ id: batchId, at: Date.now(), source: source || '', counts: plan.counts, skipped: plan.skipped.length, undoneAt: null });
+  save(STORAGE_KEYS.imports, importLog);
+  plan.add.tasks.forEach((t) => {
+    if (t.dueDate) pushTaskToCalendar(t);
+  });
+  dataImportText.value = '';
+  document.getElementById('dataImportFile').value = '';
+  clearDataImportResult();
+  renderAfterImport();
+  showToast(`Added ${DataImport.describeCounts(plan.counts)}.`, () => {
+    hideToast();
+    undoDataImport(batchId);
+  });
+}
+
+function undoDataImport(batchId) {
+  const record = importLog.find((r) => r.id === batchId);
+  const gone = [...tasks].filter((t) => t.importBatch === batchId && t.googleEventId);
+  const out = DataImport.undo(planLists(), batchId);
+  ({ goals, habits, tasks, journal } = out);
+  saveCoreLists();
+  if (record) record.undoneAt = Date.now();
+  save(STORAGE_KEYS.imports, importLog);
+  gone.forEach((t) => deleteTaskFromCalendar(t.googleEventId));
+  renderAfterImport();
+  showWarning(`Removed ${out.removed} item${out.removed === 1 ? '' : 's'} added by that import.`);
+}
+
+function lastUndoableImport() {
+  return [...importLog].sort((a, b) => b.at - a.at).find((r) => !r.undoneAt) || null;
+}
+
+function renderImportHistory() {
+  const wrap = document.getElementById('importHistory');
+  wrap.hidden = importLog.length === 0;
+  const recent = [...importLog].sort((a, b) => b.at - a.at).slice(0, 5);
+  document.getElementById('importHistoryList').innerHTML = recent
+    .map((r) => {
+      const when = new Date(r.at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const what = DataImport.describeCounts(r.counts || {});
+      return `<li class="${r.undoneAt ? 'undone' : ''}">
+        <div class="item-title">${escapeHtml(r.source || 'Import')}</div>
+        <div class="item-meta">${escapeHtml(when)} · ${escapeHtml(what)}${r.skipped ? ` · ${r.skipped} skipped` : ''}${r.undoneAt ? ' · undone' : ''}</div>
+      </li>`;
+    })
+    .join('');
+  document.getElementById('undoImportBtn').disabled = !lastUndoableImport();
+}
+
+document.getElementById('dataImportCheckBtn').addEventListener('click', () => checkDataImport(dataImportText.value));
+document.getElementById('dataImportFile').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) {
+    clearDataImportResult();
+    showDataImportErrors([{ where: 'File', field: '', message: 'That file is over 2 MB, too big for an import.' }]);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    dataImportText.value = String(reader.result || '');
+    checkDataImport(dataImportText.value);
+  };
+  reader.onerror = () => showDataImportErrors([{ where: 'File', field: '', message: "Couldn't read that file." }]);
+  reader.readAsText(file);
+});
+dataImportText.addEventListener('input', () => {
+  if (pendingDataImport || !dataImportErrors.hidden) clearDataImportResult();
+});
+document.getElementById('dataImportCancelBtn').addEventListener('click', () => {
+  clearDataImportResult();
+  document.getElementById('dataImportFile').value = '';
+});
+document.getElementById('dataImportConfirmBtn').addEventListener('click', confirmDataImport);
+
+document.getElementById('undoImportBtn').addEventListener('click', () => {
+  const record = lastUndoableImport();
+  if (!record) return;
+  finalizePendingDelete();
+  const count = ['goals', 'habits', 'tasks', 'journal'].reduce(
+    (n, k) => n + planLists()[k].filter((x) => x.importBatch === record.id).length,
+    0
+  );
+  const when = new Date(record.at).toLocaleString();
+  if (!confirm(`Undo the import “${record.source || 'Import'}” from ${when}? This removes the ${count} item${count === 1 ? '' : 's'} it added (even ones you've ticked off or edited since). Everything else stays.`)) return;
+  undoDataImport(record.id);
+});
+
+document.getElementById('dataExportBtn').addEventListener('click', () => {
+  finalizePendingDelete();
+  const data = DataImport.toExport(planLists(), { source: 'ApplesOnly export' });
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `applesonly-data-${todayKey()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+});
+
+function aiTemplateText(sample) {
+  return `I use a habits and goals app called ApplesOnly. Please write my plan as ONE JSON object in its import format, and reply with only the JSON (no \`\`\` fences, no comments).
+
+Rules:
+- "format": "applesonly-import" and "version": 1, exactly as written.
+- "source": a short note on who wrote it, e.g. "Claude – January plan".
+- Lists: "goals", "habits", "tasks", and optionally "journal". Leave out any you don't need.
+- Every goal, habit and task needs an "id": short, unique, stable text like "jan-w1-cv". If you update the plan later, keep the same ids so re-importing doesn't create duplicates.
+- Goals: id, title, and optionally description, area, startDate, dueDate, milestones: [{ "title", "dueDate" }].
+- Habits: id, title, schedule: { "days": ["mon","tue","wed","thu","fri","sat","sun"], "minutes" }, optionally reminder: { "time": "HH:MM" } and goalId.
+- Tasks: id, title, date, and optionally goalId, minutes, reminder: { "time": "HH:MM" }, priority ("high", "medium" or "low").
+- Journal entries (optional): date, text, mood (1 = worst to 5 = best).
+- goalId must be the id of a goal in the file.
+- Dates are YYYY-MM-DD and times are 24-hour HH:MM. Use no other fields.
+
+Today is ${todayKey()}. Here is an example of the format:
+
+${sample.trim()}
+
+My plan: [describe what you want here]
+`;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older browsers, or no permission: copy from a hidden text box instead.
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+}
+
+document.getElementById('copyTemplateBtn').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  let sample;
+  try {
+    const res = await fetch('/sample-import.json');
+    if (!res.ok) throw new Error(String(res.status));
+    sample = await res.text();
+  } catch {
+    showWarning("Couldn't load the example plan. Check your connection and try again.");
+    return;
+  }
+  if (await copyText(aiTemplateText(sample))) {
+    const label = btn.textContent;
+    btn.textContent = 'Copied ✓';
+    setTimeout(() => (btn.textContent = label), 2000);
+  } else {
+    showWarning("Couldn't copy to the clipboard in this browser.");
+  }
 });
 
 // ---------- Earlier versions (kept by the account) ----------
@@ -2698,11 +3093,13 @@ window.addEventListener('storage', (e) => {
   money = load(STORAGE_KEYS.money, {});
   expenses = loadExpenses();
   wheelRatings = load(STORAGE_KEYS.wheelRatings, {});
+  importLog = loadImportLog();
   renderHabits();
   renderJournal();
   renderTasksAndGoals();
   renderMoney();
   renderDashboard();
+  renderImportHistory();
 });
 
 // ---------- Activity heatmap ----------
@@ -2948,9 +3345,11 @@ function daysBetweenKeys(fromKey, toKey) {
 function todayTaskRowHTML(task, today, { reschedule = false } = {}) {
   const done = task.status === 'done';
   const overdue = !done && task.dueDate && task.dueDate < today;
+  const at = reminderTime(task);
+  const dueNow = !done && task.dueDate === today && at && at <= hhmm(new Date());
   return `
-    <li class="item-card" data-id="${escapeHtml(task.id)}">
-      <button class="check-btn ${done ? 'done' : ''}" data-task="${escapeHtml(task.id)}" aria-label="${done ? 'Mark not done' : 'Mark done'}">${done ? '✓' : ''}</button>
+    <li class="item-card ${dueNow ? 'due-now' : ''}" data-id="${escapeHtml(task.id)}">
+      <button class="check-btn ${done ? 'done' : ''}" data-task="${escapeHtml(task.id)}" aria-label="${done ? `Mark “${escapeHtml(task.title)}” not done` : `Mark “${escapeHtml(task.title)}” done`}">${done ? '✓' : ''}</button>
       <div class="item-main">
         <div class="item-title">${escapeHtml(task.title)}</div>
         <div class="item-meta ${overdue ? 'overdue' : ''}">${taskMetaHTML(task, today)}</div>
@@ -3013,6 +3412,18 @@ function renderToday() {
       </div>`
     : '';
 
+  const due = dueReminders();
+  lastDueSignature = due.map((r) => r.key).join('|');
+  const dueNow = new Set(due.filter((r) => r.time).map((r) => `${r.kind}:${r.id}`));
+  const hasReminders = habits.some(reminderTime) || tasks.some((t) => t.status !== 'done' && reminderTime(t));
+  const notifyHTML =
+    hasReminders && notificationState() === 'default'
+      ? `<div class="notify-prompt">
+          <span>${icon('sparkles')}Get a notification when a habit or task is due.</span>
+          <button type="button" class="secondary-btn" data-ask-notify>Turn on</button>
+        </div>`
+      : '';
+
   const listCard = (iconName, title, count, body, tone = '') => `
     <section class="card list-card ${tone}">
       <header class="card-head">
@@ -3021,17 +3432,20 @@ function renderToday() {
       <ul class="item-list">${body}</ul>
     </section>`;
 
-  const habitsBody = habitStates
-    .map(
-      ({ habit, done }) => `
-      <li class="item-card">
-        <button class="check-btn ${done ? 'done' : ''}" data-habit="${escapeHtml(habit.id)}" aria-label="${done ? 'Mark not done today' : 'Mark done today'}">${done ? '✓' : ''}</button>
+  const habitOrder = (s) => (s.done ? 2 : dueNow.has(`habit:${s.habit.id}`) ? 0 : 1);
+  const habitsBody = [...habitStates]
+    .sort((a, b) => habitOrder(a) - habitOrder(b) || (reminderTime(a.habit) || '99').localeCompare(reminderTime(b.habit) || '99'))
+    .map(({ habit, done }) => {
+      const isDue = dueNow.has(`habit:${habit.id}`);
+      return `
+      <li class="item-card ${isDue ? 'due-now' : ''}">
+        <button class="check-btn ${done ? 'done' : ''}" data-habit="${escapeHtml(habit.id)}" aria-label="${done ? `Mark “${escapeHtml(habit.name)}” not done today` : `Mark “${escapeHtml(habit.name)}” done today`}">${done ? '✓' : ''}</button>
         <div class="item-main">
           <div class="item-title">${escapeHtml(habit.name)}</div>
-          <div class="item-meta">${escapeHtml(habitStreakText(habit))}</div>
+          <div class="item-meta">${isDue ? '<strong class="due-label">Due now</strong> · ' : ''}${escapeHtml(habitStreakText(habit))}${escapeHtml(durationAndReminderText(habit))}</div>
         </div>
-      </li>`
-    )
+      </li>`;
+    })
     .join('');
 
   const openDue = dueToday.filter((t) => t.status !== 'done').length;
@@ -3055,6 +3469,7 @@ function renderToday() {
   todayBanner = { title: greeting, sub: `${escapeHtml(dateLabel)} · ${sentence}` };
 
   root.innerHTML = `
+    ${totalCount ? `<div class="today-progress"><div class="progress-track" role="progressbar" aria-label="Done today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="progress-fill" style="width:${pct}%"></div></div><span>${doneCount} of ${totalCount} done</span></div>` : ''}
     <div class="kpi-strip">
       ${kpiHTML({
         icon: 'check-circle',
@@ -3073,11 +3488,23 @@ function renderToday() {
       })}
       ${kpiHTML({ icon: 'flame', label: 'Habits left', value: habitsLeft, sub: `${habitStates.length} scheduled today` })}
     </div>
+    ${notifyHTML}
     ${nudgeHTML}
     ${overdue.length ? listCard('alert-triangle', 'Overdue', overdue.length, overdue.map((t) => todayTaskRowHTML(t, today, { reschedule: true })).join(''), 'danger') : ''}
     ${dueToday.length ? listCard('calendar-check', 'Due today', dueToday.length, dueToday.map((t) => todayTaskRowHTML(t, today)).join('')) : ''}
     ${habitStates.length ? listCard('flame', 'Habits', habitStates.length, habitsBody) : ''}
-    ${empty ? '<p class="empty-state">Nothing for today. Use the quick add bar above to add a task.</p>' : ''}
+    ${
+      empty
+        ? `<div class="card today-empty">
+            <p class="today-empty-title">Nothing planned for today</p>
+            <p class="item-meta">Type a task in the quick add bar above (try “call the bank tomorrow”), start a habit, or import a plan.</p>
+            <div class="today-empty-actions">
+              <button type="button" class="secondary-btn" data-goto="habits">Start a habit</button>
+              <button type="button" class="secondary-btn" data-goto="import">Import a plan</button>
+            </div>
+          </div>`
+        : ''
+    }
   `;
 }
 
@@ -3085,6 +3512,17 @@ document.getElementById('todayContent').addEventListener('click', (e) => {
   const taskBtn = e.target.closest('[data-task]');
   const habitBtn = e.target.closest('[data-habit]');
   const moveBtn = e.target.closest('[data-reschedule]');
+  if (e.target.closest('[data-ask-notify]')) return askForNotifications();
+  const goto = e.target.closest('[data-goto]');
+  if (goto) {
+    if (goto.dataset.goto === 'import') {
+      showTab('settings');
+      document.getElementById('dataImportCard').scrollIntoView({ block: 'start' });
+    } else {
+      showTab(goto.dataset.goto);
+    }
+    return;
+  }
   if (taskBtn) {
     const task = tasks.find((t) => t.id === taskBtn.dataset.task);
     if (task) setTaskStatus(task.id, task.status === 'done' ? 'todo' : 'done');
@@ -3100,6 +3538,154 @@ document.getElementById('todayContent').addEventListener('click', (e) => {
     renderDashboard();
   }
 });
+
+// ---------- Reminders ----------
+// No server is involved: while the app is open (or each time it's opened
+// again) this checks what is due. A habit with a reminder time is due from
+// that time on a day it's scheduled, until it's ticked off; a task is due on
+// its date (from its reminder time, if it has one) and stays due once
+// overdue. Each one is announced once a day: as a system notification when
+// you've allowed them, otherwise as a banner. Today always lists them.
+// Reminders while the app is fully closed would need web push and a server.
+const REMINDER_CHECK_MS = 30 * 1000;
+const notificationsSupported = 'Notification' in window;
+
+function hhmm(date) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function dueReminders(now = new Date()) {
+  const today = localDateKey(now);
+  const time = hhmm(now);
+  const out = [];
+  habits.forEach((h) => {
+    const at = reminderTime(h);
+    if (!at || at > time || h.log.includes(today) || !habitDueToday(h)) return;
+    out.push({ key: `habit:${h.id}:${today}`, kind: 'habit', id: h.id, title: h.name, time: at, overdue: false });
+  });
+  tasks.forEach((t) => {
+    if (t.status === 'done' || !t.dueDate || t.dueDate > today) return;
+    const at = reminderTime(t);
+    if (t.dueDate === today && at && at > time) return;
+    out.push({ key: `task:${t.id}:${today}`, kind: 'task', id: t.id, title: t.title, time: t.dueDate === today ? at : null, overdue: t.dueDate < today, dueDate: t.dueDate });
+  });
+  // Overdue first, then by time of day; untimed tasks due today last.
+  return out.sort((a, b) => b.overdue - a.overdue || (a.time || '99').localeCompare(b.time || '99'));
+}
+
+function loadRemindersShown() {
+  const shown = load(STORAGE_KEYS.remindersShown, null);
+  return shown && shown.date === todayKey() && Array.isArray(shown.keys) ? shown : { date: todayKey(), keys: [] };
+}
+
+async function showSystemNotification(title, body, tag) {
+  const options = { body, tag, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: '/?tab=today' } };
+  try {
+    // Android only shows notifications through the service worker, which may
+    // still be starting on a first visit; wait a moment for it.
+    const reg =
+      'serviceWorker' in navigator && window.isSecureContext
+        ? await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 3000))])
+        : null;
+    if (reg) return await reg.showNotification(title, options);
+    new Notification(title, options);
+  } catch (err) {
+    console.warn('Notification failed:', err.message);
+  }
+}
+
+let lastDueSignature = '';
+
+function checkReminders() {
+  if (!appReady) return;
+  const due = dueReminders();
+  // Redraw Today when something new comes due (or drops off).
+  const signature = due.map((r) => r.key).join('|');
+  if (signature !== lastDueSignature) {
+    lastDueSignature = signature;
+    renderToday();
+  }
+  const shown = loadRemindersShown();
+  const fresh = due.filter((r) => !shown.keys.includes(r.key));
+  if (!fresh.length) return;
+  shown.keys.push(...fresh.map((r) => r.key));
+  try {
+    localStorage.setItem(STORAGE_KEYS.remindersShown, JSON.stringify(shown)); // device-only: never synced
+  } catch {
+    /* storage full: worst case a reminder repeats */
+  }
+  const label = (r) => (r.overdue ? `${r.title} (overdue)` : r.time ? `${r.title} · ${r.time}` : r.title);
+  if (notificationsSupported && Notification.permission === 'granted') {
+    if (fresh.length <= 3) {
+      fresh.forEach((r) =>
+        showSystemNotification(r.title, r.kind === 'habit' ? `Habit · ${r.time}` : r.overdue ? `Task · overdue since ${dayMonth(r.dueDate)}` : `Task · due today${r.time ? ` · ${r.time}` : ''}`, r.key)
+      );
+    } else {
+      showSystemNotification(`${fresh.length} things to do`, fresh.slice(0, 4).map(label).join('\n') + (fresh.length > 4 ? '\n…' : ''), `summary:${todayKey()}`);
+    }
+  }
+  if (document.visibilityState === 'visible') {
+    showWarning(`⏰ ${fresh.length === 1 ? label(fresh[0]) : `${fresh.length} reminders: ${fresh.slice(0, 3).map((r) => r.title).join(', ')}${fresh.length > 3 ? '…' : ''}`}`);
+  }
+}
+
+function notificationState() {
+  if (!notificationsSupported) return 'unsupported';
+  return Notification.permission; // 'default' | 'granted' | 'denied'
+}
+
+function renderNotificationSetting() {
+  const status = document.getElementById('notifyStatus');
+  const btn = document.getElementById('notifyBtn');
+  const state = notificationState();
+  btn.hidden = state !== 'default';
+  document.getElementById('notifyTestBtn').hidden = state !== 'granted';
+  status.textContent = {
+    default: 'Get a notification when a habit or task with a reminder time is due. They arrive while the app is open or in the background; when you next open it, anything missed shows up.',
+    granted: 'On. Reminders show as notifications while the app is open or in the background, and on the Today page.',
+    denied: 'Blocked for this site. Allow notifications in your browser or phone settings, then reload. Reminders still show on the Today page.',
+    unsupported: isIOS && !runningInstalled
+      ? 'On iPhone and iPad, notifications need the app on your Home Screen first (iOS 16.4 or later). Reminders still show on the Today page.'
+      : "This browser can't show notifications. Reminders still show on the Today page.",
+  }[state];
+}
+
+async function askForNotifications() {
+  if (!notificationsSupported) return;
+  try {
+    await Notification.requestPermission();
+  } catch {
+    /* old Safari takes a callback instead; the state is re-read below either way */
+  }
+  renderNotificationSetting();
+  renderToday();
+  if (Notification.permission === 'granted') {
+    // Announce what's already due right away.
+    try {
+      localStorage.removeItem(STORAGE_KEYS.remindersShown);
+    } catch {
+      /* fine */
+    }
+    checkReminders();
+  }
+}
+
+document.getElementById('notifyBtn').addEventListener('click', askForNotifications);
+document.getElementById('notifyTestBtn').addEventListener('click', () =>
+  showSystemNotification('Reminders are on', 'This is how a reminder will look.', 'test')
+);
+
+setInterval(checkReminders, REMINDER_CHECK_MS);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkReminders();
+});
+window.addEventListener('focus', checkReminders);
+// A tap on a notification asks the open app to show Today.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'open-tab') showTab(e.data.tab);
+  });
+}
 
 // ---------- Dashboard ----------
 function kpiHTML({ icon: name, label, value, sub = '', tone = '', extra = '' }) {
@@ -3188,6 +3774,7 @@ function renderDashboard() {
   backupCard.classList.toggle('stale', stale);
   // The backup card lives on Settings, so flag the nav item when it needs a look.
   const settingsBtn = document.querySelector('.tab-btn[data-tab="settings"]');
+  document.querySelectorAll('#moreBtn, .more-item[data-tab="settings"]').forEach((b) => b.classList.toggle('needs-attention', stale));
   if (settingsBtn) {
     settingsBtn.classList.toggle('needs-attention', stale);
     settingsBtn.title = stale ? 'Settings: time for a backup' : '';
@@ -3320,7 +3907,7 @@ function renderWheel() {
       const detail =
         s.source === 'habits'
           ? `From ${s.count} habit${s.count === 1 ? '' : 's'}, last ${WHEEL_WINDOW_DAYS} days`
-          : `<input type="range" min="0" max="10" step="1" value="${s.score}" data-rate="${s.id}" aria-label="Rate ${escapeHtml(s.label)}">`;
+          : `<input type="range" min="0" max="10" step="1" value="${escapeHtml(s.score)}" data-rate="${escapeHtml(s.id)}" aria-label="Rate ${escapeHtml(s.label)}">`;
       return `
       <li class="item-card wheel-row">
         <div class="item-main">
@@ -3640,7 +4227,7 @@ function renderTrend() {
         ${selected ? `<rect class="trend-selected" x="${m.left + band * i + 2}" y="${m.top}" width="${band - 4}" height="${plotH}" rx="6"/>` : ''}
         ${segs}
         <text class="trend-axis trend-month-label" x="${x + barW / 2}" y="${H - 8}" text-anchor="middle">${escapeHtml(label)}${d.month.slice(0, 4) !== now.slice(0, 4) && (i === 0 || d.month.endsWith('-01')) ? ` ’${d.month.slice(2, 4)}` : ''}</text>
-        <rect class="trend-hit" data-month="${d.month}" x="${m.left + band * i}" y="${m.top}" width="${band}" height="${plotH + m.bottom}"
+        <rect class="trend-hit" data-month="${escapeHtml(d.month)}" x="${m.left + band * i}" y="${m.top}" width="${band}" height="${plotH + m.bottom}"
           tabindex="0" role="button" aria-label="${escapeHtml(summary)}. Show this month."/>
       </g>`;
     })
@@ -4373,7 +4960,7 @@ function searchIndex() {
   return [
     ...tasks.map((t) => ({
       kind: 'Tasks', tab: 'tasks', id: t.id, icon: 'list-checks', title: t.title,
-      meta: [TASK_STATUS_LABELS[t.status], t.dueDate ? `due ${t.dueDate}` : ''].filter(Boolean).join(' · '),
+      meta: [TASK_STATUS_LABELS[t.status], t.dueDate ? dueLabel(t.dueDate) : ''].filter(Boolean).join(' · '),
       text: t.title, done: t.status === 'done',
     })),
     ...habits.map((h) => ({
@@ -4382,7 +4969,7 @@ function searchIndex() {
     })),
     ...goals.map((g) => ({
       kind: 'Goals', tab: 'goals', id: g.id, icon: 'target', title: g.title,
-      meta: `${goalProgress(g).pct}% complete${g.dueDate ? ` · due ${g.dueDate}` : ''}`, text: g.title,
+      meta: `${goalProgress(g).pct}% complete${g.dueDate ? ` · ${dueLabel(g.dueDate)}` : ''}`, text: g.title,
     })),
     ...projects.map((p) => ({
       kind: 'Projects', tab: 'projects', id: p.id, icon: 'folder', title: p.name, meta: 'Project', text: p.name,
@@ -4552,37 +5139,78 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 const installCard = document.getElementById('installCard');
 const installBtn = document.getElementById('installBtn');
 const installHint = document.getElementById('installHint');
+const installBanner = document.getElementById('installBanner');
+const iosSheet = document.getElementById('iosInstallSheet');
 let installPrompt = null;
 
-const runningInstalled =
-  (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+const standaloneQuery = window.matchMedia ? window.matchMedia('(display-mode: standalone)') : null;
+let runningInstalled = Boolean(standaloneQuery && standaloneQuery.matches) || window.navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-if (!runningInstalled && isIOS) {
-  // Safari on iPhone and iPad has no install button a page can trigger.
-  installHint.innerHTML = 'Tap the <strong>Share</strong> button in Safari, then <strong>Add to Home Screen</strong>. It opens full screen and works without a connection.';
-  installCard.hidden = false;
+function installDismissed() {
+  return Boolean(load(STORAGE_KEYS.installDismissed, null));
+}
+
+// One place decides what install UI shows: nothing once installed; on
+// Android/Chrome/Edge an Install button (when the browser offers it); on
+// iPhone/iPad a "how to" sheet, since Safari has no button a page can press.
+function renderInstallUI() {
+  const canPrompt = Boolean(installPrompt);
+  const showIOS = isIOS && !runningInstalled;
+  installCard.hidden = runningInstalled || (!canPrompt && !showIOS);
+  installBtn.hidden = !canPrompt;
+  document.getElementById('iosHowBtn').hidden = !showIOS || canPrompt;
+  if (showIOS && !canPrompt) {
+    installHint.innerHTML = 'Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. It opens full screen and works without a connection.';
+  }
+  installBanner.hidden = runningInstalled || installDismissed() || (!canPrompt && !showIOS);
+}
+
+async function runInstall() {
+  if (installPrompt) {
+    const prompt = installPrompt;
+    installPrompt = null; // a prompt can only be used once
+    prompt.prompt();
+    await prompt.userChoice.catch(() => null);
+    renderInstallUI();
+  } else if (isIOS) {
+    if (typeof iosSheet.showModal === 'function') iosSheet.showModal();
+    else iosSheet.setAttribute('open', '');
+  }
 }
 
 // Chrome, Edge and Android hand us a prompt we can show from our own button.
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   installPrompt = e;
-  installBtn.hidden = false;
-  installCard.hidden = false;
-});
-
-installBtn.addEventListener('click', async () => {
-  if (!installPrompt) return;
-  installPrompt.prompt();
-  await installPrompt.userChoice.catch(() => null);
-  installPrompt = null;
-  installBtn.hidden = true;
+  renderInstallUI();
 });
 
 window.addEventListener('appinstalled', () => {
-  installCard.hidden = true;
+  installPrompt = null;
+  runningInstalled = true;
+  renderInstallUI();
 });
+
+if (standaloneQuery && standaloneQuery.addEventListener) {
+  standaloneQuery.addEventListener('change', (e) => {
+    runningInstalled = e.matches || window.navigator.standalone === true;
+    renderInstallUI();
+  });
+}
+
+installBtn.addEventListener('click', runInstall);
+document.getElementById('installBannerBtn').addEventListener('click', runInstall);
+document.getElementById('iosHowBtn').addEventListener('click', runInstall);
+document.getElementById('installDismissBtn').addEventListener('click', () => {
+  save(STORAGE_KEYS.installDismissed, Date.now());
+  renderInstallUI();
+});
+document.getElementById('iosInstallClose').addEventListener('click', () => iosSheet.close());
+iosSheet.addEventListener('click', (e) => {
+  if (e.target === iosSheet) iosSheet.close(); // tap outside the sheet
+});
+renderInstallUI();
 
 // ---------- Account (shown only when the server has Google sign-in on) ----------
 const accountEl = document.getElementById('account');
@@ -4694,10 +5322,10 @@ document.getElementById('signOutWipeBtn').addEventListener('click', async (e) =>
   location.replace('/login.html');
 });
 
+// Safe in text and in quoted attributes ("…" or '…').
+// (A function declaration, so it works before this line runs at start-up.)
 function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  return String(str ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
 applyTheme(load(STORAGE_KEYS.theme, null));
@@ -4710,8 +5338,11 @@ renderTasksView();
 renderProjects();
 renderMoney();
 renderDashboard();
+renderImportHistory();
 appReady = true;
 renderBanner();
+renderNotificationSetting();
+checkReminders();
 detectAI();
 initAccount();
 
@@ -4721,6 +5352,7 @@ function reloadFromStorage() {
   money = load(STORAGE_KEYS.money, {});
   expenses = loadExpenses();
   wheelRatings = load(STORAGE_KEYS.wheelRatings, {});
+  importLog = loadImportLog();
   renderHabits();
   renderJournal();
   renderGoals();
@@ -4728,6 +5360,7 @@ function reloadFromStorage() {
   renderProjects();
   renderMoney();
   renderDashboard();
+  renderImportHistory();
   renderBanner();
 }
 if (window.CloudSync) CloudSync.onRemoteChange(reloadFromStorage);

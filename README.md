@@ -53,6 +53,20 @@ served by a small dependency-free Node.js server.
   A preview lets you change any column or category before anything is added,
   and Undo takes a whole import back out. The file is read in your browser
   and never uploaded. Old `.xls` files need saving as `.xlsx` or CSV first.
+- **Import a plan** — Settings → Import data adds goals, habits, tasks and
+  journal entries from JSON, for example a plan an AI wrote for you (**Copy AI
+  template** puts the instructions and an example on your clipboard). It only
+  ever adds: anything already there is skipped, so importing the same file
+  twice adds nothing. You see what will be added before anything is saved, and
+  **Undo last import** removes exactly what one import added. **Export data**
+  writes the same format. See [docs/import-format.md](docs/import-format.md)
+  and the example [docs/sample-import.json](docs/sample-import.json).
+- **Reminders** — give a habit or task a reminder time (✎ to edit, or in an
+  import file). While the app is open or in the background, and whenever you
+  open it again, what's due today or overdue shows as a notification (turn
+  them on in Settings → Reminders) or a banner, and Today highlights it.
+  Reminders can't wake a phone while the app is fully closed: that needs web
+  push and a server, which this app doesn't have.
 - **Dashboard** — stats, a task-status breakdown, streak cards and a
   GitHub-style activity heatmap.
 - **Settings** — one place for theme, the animated background, Google
@@ -63,11 +77,13 @@ served by a small dependency-free Node.js server.
   encrypted in your browser (AES-256-GCM, key from your password via PBKDF2),
   and there is no way to open it without the password.
 - **Keeping your data safe** — see [Data safety](#data-safety).
-- **Install as an app** — on a phone or computer, add it to your home screen
-  or dock (Settings → Install the app, or Share → Add to Home Screen on an
-  iPhone). It opens in its own window and still works with no connection;
-  changes sync when you are back online. Offline support needs https (or
-  localhost), which Vercel provides.
+- **Install as an app** — on a phone or computer, add ApplesOnly to your home
+  screen or dock: an **Install** banner appears when the browser allows it
+  (Android, Chrome, Edge), and on an iPhone or iPad it shows the Share → Add to
+  Home Screen steps. It opens in its own window and still works with no
+  connection; changes sync when you are back online. Offline support needs
+  https (or localhost), which Vercel provides. On a phone the main sections
+  sit in a bottom bar, with the rest under **More**.
 - **Light and dark themes** — follows your system, or use the toggle in the
   header.
 - **Animated background** — a soft, slowly moving banner at the top of every page
@@ -236,8 +252,10 @@ npm test
 ```
 
 Runs the server and data tests with Node's built-in test runner: encryption,
-the version history, the sign-in gate, security headers, and `/api/data`
-against a real server process. The Redis tests run only when a Redis is
+the version history, the sign-in gate, security headers, `/api/data`
+against a real server process, the import format (checked against
+`docs/import.schema.json` with the dev-only `ajv`), and the app manifest and
+offline file list. The Redis tests run only when a Redis is
 listening on `REDIS_PORT` (default 6379); otherwise they are skipped.
 
 ```bash
@@ -247,8 +265,10 @@ npm run test:browser
 
 Runs the app in a real browser: quick-add parsing, data migrations, habit
 streaks, goal progress, `.ics` import, sync merging, password-protected
-backups, and a click-through of every page with the Content Security Policy
-enforced.
+backups, importing a plan (preview, no duplicates, undo, export), reminders,
+the install prompts, the phone layout at 360, 390 and 430px (no sideways
+scrolling, 44px tap targets, 16px fields), and a click-through of every page
+with the Content Security Policy enforced.
 
 GitHub runs both on every push and pull request (`.github/workflows/tests.yml`,
 with a real Redis), so a pull request shows a red cross if something broke.

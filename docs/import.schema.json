@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://applesonly.app/docs/import.schema.json",
+  "title": "ApplesOnly import file",
+  "description": "Goals, habits, tasks and journal entries to ADD to an ApplesOnly account. Importing never changes or deletes existing data. See docs/import-format.md.",
+  "type": "object",
+  "required": ["format", "version"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "applesonly-import" },
+    "version": { "const": 1 },
+    "source": { "type": "string", "maxLength": 200, "description": "Free text: who or what wrote this file, e.g. 'Claude – December plan'." },
+    "exportedAt": { "type": "string", "description": "Set by the app's Export; ignored on import." },
+    "goals": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/goal" } },
+    "habits": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/habit" } },
+    "tasks": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/task" } },
+    "journal": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/journalEntry" } }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "\\S",
+      "description": "A stable id chosen by the author, e.g. 'dec-w1-github'. Unique within its list. Importing an item whose id is already in the account skips it."
+    },
+    "title": { "type": "string", "maxLength": 300, "pattern": "\\S" },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+      "description": "A calendar date, YYYY-MM-DD. The app also rejects dates that don't exist, like 2026-02-30."
+    },
+    "optionalDate": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+    "reminder": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["time"],
+          "additionalProperties": false,
+          "properties": {
+            "time": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "description": "24-hour local time, HH:MM." }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "minutes": { "oneOf": [{ "type": "integer", "minimum": 1, "maximum": 1440 }, { "type": "null" }] },
+    "goalRef": {
+      "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 100 }, { "type": "null" }],
+      "description": "The id of a goal in this file, or of a goal already in the account."
+    },
+    "goal": {
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "type": ["string", "null"], "maxLength": 5000 },
+        "area": { "type": ["string", "null"], "maxLength": 60, "description": "Free text, e.g. 'Career'. If it names a Life Wheel area (Health, Career, Finances, Family & Friends, Romance, Personal Growth/Learning, Fun, Environment), habits linked to the goal count towards that area." },
+        "startDate": { "$ref": "#/$defs/optionalDate" },
+        "dueDate": { "$ref": "#/$defs/optionalDate" },
+        "milestones": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "Become tasks linked to the goal, so the goal's progress counts them.",
+          "items": {
+            "type": "object",
+            "required": ["title"],
+            "additionalProperties": false,
+            "properties": {
+              "title": { "$ref": "#/$defs/title" },
+              "dueDate": { "$ref": "#/$defs/optionalDate" }
+            }
+          }
+        }
+      }
+    },
+    "habit": {
+      "type": "object",
+      "required": ["id", "title", "schedule"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" },
+        "schedule": {
+          "type": "object",
+          "required": ["days"],
+          "additionalProperties": false,
+          "properties": {
+            "days": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 7,
+              "uniqueItems": true,
+              "items": { "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }
+            },
+            "minutes": { "$ref": "#/$defs/minutes" },
+            "onceAWeek": { "type": "boolean", "description": "true: once a week, on any day (days is then ignored)." }
+          }
+        },
+        "reminder": { "$ref": "#/$defs/reminder" },
+        "goalId": { "$ref": "#/$defs/goalRef" }
+      }
+    },
+    "task": {
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/title" },
+        "date": { "$ref": "#/$defs/optionalDate", "description": "The day it's due. Give one for anything planned; leave it out only for a task with no date." },
+        "goalId": { "$ref": "#/$defs/goalRef" },
+        "minutes": { "$ref": "#/$defs/minutes" },
+        "reminder": { "$ref": "#/$defs/reminder" },
+        "priority": { "enum": ["high", "medium", "low"] },
+        "repeat": { "enum": ["daily", "weekly", "monthly", null], "description": "Needs a date." },
+        "done": { "type": "boolean" }
+      }
+    },
+    "journalEntry": {
+      "type": "object",
+      "required": ["date", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "date": { "$ref": "#/$defs/date" },
+        "mood": {
+          "oneOf": [
+            { "enum": ["😄", "🙂", "😐", "🙁", "😢", "great", "good", "okay", "ok", "meh", "low", "bad"] },
+            { "type": "integer", "minimum": 1, "maximum": 5 },
+            { "type": "null" }
+          ],
+          "description": "1 (worst) to 5 (best), a word, or one of the app's mood emoji."
+        },
+        "text": { "type": "string", "maxLength": 20000, "pattern": "\\S" },
+        "tags": { "type": "array", "maxItems": 8, "items": { "type": "string" } }
+      }
+    }
+  }
+}
