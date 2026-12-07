@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Life Tracker">
+  <meta name="apple-mobile-web-app-title" content="ApplesOnly">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -35,6 +36,9 @@
       <div class="sidebar-footer" id="syncStatus">Your data stays on this device.</div>
     </aside>
 
+    <!-- Phones: the main sections along the bottom, everything else under More. -->
+    <nav class="bottom-nav" id="bottomNav" aria-label="Main sections"></nav>
+
     <div class="panel-wrap">
       <div class="panel">
         <header class="panel-header">
@@ -44,7 +48,7 @@
             <form id="quickAddForm" class="quick-add" autocomplete="off">
               <div class="quick-add-field">
                 <svg class="icon quick-add-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-                <input type="text" id="quickAddInput" placeholder="Quick add: pay rent every month !high" aria-label="Quick add a task">
+                <input type="text" id="quickAddInput" placeholder="Add a task…" aria-label="Quick add a task">
                 <kbd class="quick-add-kbd" aria-hidden="true">/</kbd>
                 <div class="quick-add-preview" id="quickAddPreview" aria-live="polite"></div>
               </div>
@@ -66,6 +70,16 @@
         </header>
 
         <div class="warning-banner" id="warningBanner" role="status"></div>
+
+        <div class="install-banner" id="installBanner" hidden>
+          <img src="/icons/icon-192.png" alt="" width="36" height="36">
+          <div class="install-banner-text">
+            <strong>Install ApplesOnly</strong>
+            <span>Opens from your home screen and works offline.</span>
+          </div>
+          <button type="button" id="installBannerBtn" class="secondary-btn">Install</button>
+          <button type="button" class="icon-btn install-dismiss" id="installDismissBtn" aria-label="Not now">✕</button>
+        </div>
 
         <main id="main" tabindex="-1">
           <div class="hero" id="pageHero">
@@ -438,10 +452,24 @@
               <div class="setting-row">
                 <div>
                   <div class="card-title-plain">Install the app</div>
-                  <div class="google-status" id="installHint">Add Life Tracker to your home screen or dock. It opens in its own window and works without a connection.</div>
+                  <div class="google-status" id="installHint">Add ApplesOnly to your home screen or dock. It opens in its own window and works without a connection.</div>
                 </div>
-                <button type="button" id="installBtn" class="secondary-btn" hidden>Install</button>
+                <button type="button" id="installBtn" class="secondary-btn" hidden>Install app</button>
+                <button type="button" id="iosHowBtn" class="secondary-btn" hidden>Show me how</button>
               </div>
+            </div>
+
+            <h2 class="section-heading settings-heading">Reminders</h2>
+            <div class="card settings-card" id="remindersCard">
+              <div class="setting-row">
+                <div>
+                  <div class="card-title-plain">Notifications</div>
+                  <div class="google-status" id="notifyStatus"></div>
+                </div>
+                <button type="button" id="notifyBtn" class="secondary-btn" hidden>Turn on</button>
+                <button type="button" id="notifyTestBtn" class="secondary-btn" hidden>Send a test</button>
+              </div>
+              <p class="item-meta reminder-help">Set a reminder time when you edit a habit or task (✎), or in an import file. Reminders only go off while the app is open or running in the background; a phone won't be woken for them when the app is fully closed.</p>
             </div>
 
             <h2 class="section-heading settings-heading">Calendar</h2>
@@ -487,6 +515,53 @@
               </div>
             </div>
 
+
+            <h2 class="section-heading settings-heading" id="importDataHeading">Import data</h2>
+            <div class="card settings-card data-import-card" id="dataImportCard">
+              <div>
+                <div class="card-title-plain">Add a plan to your data</div>
+                <div class="google-status">
+                  Paste goals, habits, tasks and journal entries as JSON — for example a plan an AI wrote for you — or choose a .json file.
+                  Nothing you already have is changed or removed, and items already here are skipped.
+                  <a href="https://github.com/Damox101za/ApplesOnly/blob/main/docs/import-format.md" target="_blank" rel="noopener">How the format works</a>
+                </div>
+              </div>
+              <label class="field data-import-field">
+                <span>Paste JSON</span>
+                <textarea id="dataImportText" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder='{ "format": "applesonly-import", "version": 1, ... }'></textarea>
+              </label>
+              <div class="data-import-actions">
+                <label class="file-btn">
+                  Choose .json file
+                  <input type="file" id="dataImportFile" accept="application/json,.json">
+                </label>
+                <button type="button" id="dataImportCheckBtn">Check</button>
+              </div>
+              <div class="import-errors" id="dataImportErrors" role="alert" hidden></div>
+              <div class="import-confirm" id="dataImportPreview" aria-live="polite">
+                <p id="dataImportSummary"></p>
+                <details class="import-skipped" id="dataImportSkipped" hidden>
+                  <summary id="dataImportSkippedLabel"></summary>
+                  <ul id="dataImportSkippedList"></ul>
+                </details>
+                <div class="import-confirm-actions">
+                  <button type="button" id="dataImportCancelBtn" class="secondary-btn">Cancel</button>
+                  <button type="button" id="dataImportConfirmBtn">Add to my data</button>
+                </div>
+              </div>
+              <div class="data-import-tools">
+                <button type="button" id="copyTemplateBtn" class="secondary-btn">Copy AI template</button>
+                <button type="button" id="dataExportBtn" class="secondary-btn">Export data</button>
+              </div>
+              <p class="item-meta">The AI template copies short instructions and an example plan. Paste it into any AI, describe what you want, and import its answer here. Export data writes your goals, habits, tasks and journal in the same format.</p>
+              <div class="import-history" id="importHistory" hidden>
+                <div class="import-history-head">
+                  <div class="card-title-plain">Recent imports</div>
+                  <button type="button" id="undoImportBtn" class="secondary-btn">Undo last import</button>
+                </div>
+                <ul class="import-history-list" id="importHistoryList"></ul>
+              </div>
+            </div>
 
             <h2 class="section-heading settings-heading">Your data</h2>
             <div class="card backup-card" id="backupCard">
@@ -611,6 +686,26 @@
     </div>
   </dialog>
 
+  <dialog class="sheet more-sheet" id="moreSheet" aria-label="More pages">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="more-grid" id="moreGrid"></div>
+    <p class="item-meta more-sync" id="moreSync"></p>
+  </dialog>
+
+  <dialog class="sheet" id="iosInstallSheet" aria-labelledby="iosInstallTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h2 id="iosInstallTitle">Add ApplesOnly to your Home Screen</h2>
+    <ol class="ios-steps">
+      <li>Tap <strong>Share</strong>
+        <svg class="icon ios-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="(the square with an arrow)"><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></svg>
+        in Safari's toolbar.</li>
+      <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+      <li>Tap <strong>Add</strong>. Open ApplesOnly from its icon from now on.</li>
+    </ol>
+    <p class="item-meta">It opens full screen, works offline, and can show reminders (iOS 16.4 or later). In Chrome or another browser on iPhone, use its Share menu the same way.</p>
+    <button type="button" id="iosInstallClose">Got it</button>
+  </dialog>
+
   <div class="toast" id="toast">
     <span class="toast-message"></span>
     <button type="button" class="toast-undo">Undo</button>
@@ -619,6 +714,7 @@
   <script src="background.js"></script>
   <script src="firebase-client.js"></script>
   <script src="spending-import.js"></script>
+  <script src="data-import.js"></script>
   <script src="sync.js"></script>
 </body>
 </html>

@@ -4,7 +4,9 @@
 // is only the fallback. Your data lives in localStorage, not here, and
 // /api/* (sign-in, sync, AI) is never cached.
 
-const CACHE = 'lifetracker-v3';
+// Bump the version whenever the shell's file list changes: activate() then
+// deletes every older cache, so a phone never keeps stale copies around.
+const CACHE = 'applesonly-v4';
 const SHELL = [
   '/',
   '/style.css',
@@ -14,8 +16,13 @@ const SHELL = [
   '/firebase-client.js',
   '/sync.js',
   '/spending-import.js',
+  '/data-import.js',
+  '/sample-import.json',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/maskable-192.png',
+  '/icons/apple-touch-icon.png',
   '/icons/icon.svg',
 ];
 // A slow connection falls back to the cached copy instead of hanging.
@@ -63,3 +70,19 @@ async function networkFirst(req, key) {
   const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), NETWORK_TIMEOUT_MS));
   return Promise.race([network.catch(() => cached), timeout]);
 }
+
+// A tap on a reminder: bring the app forward on Today, or open it there.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      if (open) {
+        open.postMessage({ type: 'open-tab', tab: 'today' });
+        return open.focus();
+      }
+      return self.clients.openWindow(url);
+    })
+  );
+});

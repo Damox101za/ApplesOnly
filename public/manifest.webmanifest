@@ -1,20 +1,24 @@
 {
-  "name": "Life Tracker",
-  "short_name": "Life Tracker",
-  "description": "Tasks, habits, journal, goals and money in one place.",
+  "name": "ApplesOnly",
+  "short_name": "ApplesOnly",
+  "description": "Habits, journal and mood, goals and tasks in one place. Works offline.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#09090b",
   "theme_color": "#18181b",
+  "categories": ["productivity", "lifestyle", "health"],
   "icons": [
-    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "Today", "url": "/" }
+    { "name": "Today", "url": "/?tab=today", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Tasks", "url": "/?tab=tasks", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Journal", "url": "/?tab=journal", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

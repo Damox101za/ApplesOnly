@@ -1,0 +1,26 @@
+{
+  "format": "applesonly-import",
+  "version": 1,
+  "source": "Claude – December 2026 career plan",
+  "goals": [
+    { "id": "dec-goal-job", "title": "Land a dev/automation role in Johannesburg", "area": "Career", "startDate": "2026-12-07", "dueDate": "2027-03-31" },
+    { "id": "dec-w1-github", "title": "Week 1: GitHub cleaned up + dev CV", "area": "Career", "startDate": "2026-12-07", "dueDate": "2026-12-13",
+      "milestones": [{ "title": "Pick and clean 3–4 best repos" }, { "title": "Write READMEs and pin repos" }, { "title": "Developer CV done" }] },
+    { "id": "dec-w2-ansible", "title": "Week 2: Ansible basics + server playbook on GitHub", "area": "Learning", "startDate": "2026-12-14", "dueDate": "2026-12-20" },
+    { "id": "dec-w3-cicd", "title": "Week 3: GitHub Actions CI on a Go repo", "area": "Learning", "startDate": "2026-12-21", "dueDate": "2026-12-27" },
+    { "id": "dec-w4-sop", "title": "Week 4: Automated, logged decommissioning SOP workflow project", "area": "Learning", "startDate": "2026-12-28", "dueDate": "2027-01-03" },
+    { "id": "dec-goal-wellbeing", "title": "Feel steadier in myself", "area": "Well-being", "startDate": "2026-12-07" }
+  ],
+  "habits": [
+    { "id": "h-learn", "title": "60 min learning / building", "schedule": { "days": ["mon","tue","wed","thu","fri"], "minutes": 60 }, "reminder": { "time": "19:00" }, "goalId": "dec-goal-job" },
+    { "id": "h-weekend", "title": "Weekend deep work block", "schedule": { "days": ["sat","sun"], "minutes": 180 }, "reminder": { "time": "10:00" }, "goalId": "dec-goal-job" },
+    { "id": "h-jobsearch", "title": "20 min job search", "schedule": { "days": ["mon","wed","fri"], "minutes": 20 }, "reminder": { "time": "18:30" }, "goalId": "dec-goal-job" },
+    { "id": "h-journal", "title": "2-line journal + mood", "schedule": { "days": ["mon","tue","wed","thu","fri","sat","sun"] }, "reminder": { "time": "21:30" }, "goalId": "dec-goal-wellbeing" }
+  ],
+  "tasks": [
+    { "id": "t-repos-list", "title": "List my GitHub repos and send to Claude", "date": "2026-12-07", "goalId": "dec-w1-github" },
+    { "id": "t-readmes", "title": "Write READMEs + pin repos", "date": "2026-12-12", "goalId": "dec-w1-github" },
+    { "id": "t-applications-w2", "title": "Apply to 3–5 roles (send each ad to Claude first)", "date": "2026-12-18", "goalId": "dec-goal-job" },
+    { "id": "t-walk", "title": "Plan a 30-minute walk outside", "date": "2026-12-14", "goalId": "dec-goal-wellbeing" }
+  ]
+}

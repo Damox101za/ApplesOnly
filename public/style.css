@@ -9,7 +9,7 @@
   --foreground: #09090b;
   --card: #ffffff;
   --muted: #f4f4f5;
-  --muted-foreground: #71717a;
+  --muted-foreground: #63636b; /* 4.5:1 or better on --muted as well as on white */
   --border: #e4e4e7;
   --input: #e4e4e7;
   --ring: #a1a1aa;
@@ -18,7 +18,7 @@
   --sidebar: #fafafa;
   --sidebar-accent: #f4f4f5;
 
-  --pos: #059669;
+  --pos: #047857; /* 5:1 or better on white and --muted */
   --neg: #dc2626;
   --neg-bg: #fef2f2;
   --neg-ring: rgb(220 38 38 / 0.2);
@@ -379,55 +379,74 @@ main {
   }
 }
 
+.bottom-nav {
+  display: none;
+}
+
 @media (max-width: 767px) {
   .panel-wrap {
-    padding-bottom: var(--bottom-nav);
+    padding-bottom: calc(var(--bottom-nav) + env(safe-area-inset-bottom));
   }
+  /* Phones get the bottom bar instead of the sidebar. */
   .sidebar {
-    inset: auto 0 0 0;
-    width: auto;
-    height: var(--bottom-nav);
-    padding: 0 0 env(safe-area-inset-bottom);
-    background: var(--background);
-    border-top: 1px solid var(--border);
-  }
-  .sidebar-header,
-  .sidebar-footer,
-  .nav-group-label {
     display: none;
   }
-  .sidebar-nav {
-    display: flex;
-    overflow-x: auto;
-    overflow-y: hidden;
+  .bottom-nav {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: calc(var(--bottom-nav) + env(safe-area-inset-bottom));
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-top: 1px solid var(--border);
+    background: var(--background);
   }
-  .nav-group {
+  .bottom-tab {
+    position: relative;
     display: flex;
-    padding: 0;
-  }
-  .tab-btn {
     flex-direction: column;
+    align-items: center;
     justify-content: center;
     gap: 0.2rem;
-    width: auto;
-    min-width: 4.25rem;
+    min-width: 0;
     height: var(--bottom-nav);
-    margin: 0;
-    padding: 0 0.5rem;
-    border-radius: 0;
-    font-size: 0.65rem;
-    text-align: center;
-  }
-  .tab-btn .icon {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-  .tab-btn.active {
+    padding: 0 0.25rem;
+    border: 0;
     background: transparent;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bottom-tab span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bottom-tab .icon {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+  .bottom-tab.active {
+    color: var(--foreground);
+    font-weight: 600;
     box-shadow: inset 0 2px 0 var(--primary);
   }
+  .bottom-tab.needs-attention::after,
+  .more-item.needs-attention::after {
+    content: '';
+    position: absolute;
+    top: 0.6rem;
+    left: calc(50% + 0.6rem);
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--warn);
+  }
   .panel-header {
-    padding: 0.75rem 1rem;
+    padding: calc(0.6rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.6rem max(1rem, env(safe-area-inset-left));
+    gap: 0.5rem 0.75rem;
   }
   .header-actions {
     width: 100%;
@@ -442,9 +461,63 @@ main {
   .quick-add-kbd {
     display: none;
   }
-  main {
-    padding: 1rem;
+  /* No keyboard hint on phones, so the hint text gets that room. */
+  .quick-add .quick-add-field input {
+    padding-right: 0.75rem;
   }
+  /* One main action per screen: quick add lives on Today; other pages have their own form. */
+  body:not([data-tab="today"]) .quick-add {
+    display: none;
+  }
+  body:not([data-tab="today"]) .header-actions {
+    width: auto;
+    margin-left: auto;
+  }
+  main {
+    padding: 1rem max(1rem, env(safe-area-inset-right)) 1.5rem max(1rem, env(safe-area-inset-left));
+  }
+}
+
+.more-sheet {
+  padding-top: 0.75rem;
+}
+
+.more-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.more-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 4.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.85rem;
+}
+
+.more-item .icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.more-item.active,
+.more-item:hover {
+  background: var(--muted);
+}
+
+.more-sync {
+  margin: 0.85rem 0 0;
+  text-align: center;
 }
 
 /* ---------- Controls ---------- */
@@ -500,7 +573,9 @@ select option {
     .money-form button,
     .task-form-main button,
     .quick-add-btn,
-    #goalPlanApply
+    #goalPlanApply,
+    #dataImportCheckBtn,
+    #iosInstallClose
   ) {
   display: inline-flex;
   align-items: center;
@@ -526,7 +601,9 @@ select option {
     .money-form button,
     .task-form-main button,
     .quick-add-btn,
-    #goalPlanApply
+    #goalPlanApply,
+    #dataImportCheckBtn,
+    #iosInstallClose
   ):hover {
   opacity: 0.88;
 }
@@ -2189,6 +2266,7 @@ textarea.edit-input {
   white-space: nowrap;
 }
 
+.nowrap,
 .import-table .nowrap {
   white-space: nowrap;
 }
@@ -3203,5 +3281,470 @@ html[data-bg="off"] .login-bg {
   }
   .hero-title {
     font-size: 1.25rem;
+  }
+}
+
+/* ---------- Import data (Settings) ---------- */
+.data-import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding-top: 1rem;
+  padding-bottom: 1rem;
+}
+
+.data-import-card a {
+  color: var(--foreground);
+  text-underline-offset: 2px;
+}
+
+.data-import-field textarea {
+  width: 100%;
+  min-height: 8rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.data-import-actions,
+.data-import-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.data-import-actions {
+  justify-content: flex-end;
+}
+
+.data-import-card > .item-meta {
+  margin: 0;
+}
+
+.data-import-card .import-confirm {
+  margin: 0;
+  background: var(--muted);
+}
+
+.import-errors {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--neg-ring);
+  border-left: 3px solid var(--neg);
+  border-radius: var(--radius);
+  background: var(--neg-bg);
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.import-errors p {
+  margin: 0;
+}
+
+.import-errors ul {
+  margin: 0.5rem 0;
+  padding-left: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.import-errors li + li {
+  margin-top: 0.3rem;
+}
+
+.import-skipped {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.import-skipped summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+
+.import-skipped ul {
+  max-height: 12rem;
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.import-history {
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+}
+
+.import-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.import-history-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-history-list li {
+  padding: 0.45rem 0;
+}
+
+.import-history-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.import-history-list li.undone .item-title {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+
+.goal-description {
+  margin: 0.15rem 0 0.25rem;
+  color: var(--muted-foreground);
+}
+
+/* ---------- Reminders ---------- */
+.notify-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+  padding: 0.6rem 0.6rem 0.6rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  font-size: 0.875rem;
+}
+
+.notify-prompt span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.item-card.due-now {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+.due-label {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.edit-reminder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+
+.edit-reminder input {
+  width: auto;
+}
+
+.reminder-help {
+  margin: 0 0 0.75rem;
+}
+
+/* ---------- Install banner and the iPhone "how to" sheet ---------- */
+.install-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 1.5rem 0;
+  padding: 0.6rem 0.5rem 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-xs);
+}
+
+.install-banner img {
+  flex: none;
+  border-radius: 0.5rem;
+}
+
+.install-banner-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+
+.install-banner-text span {
+  color: var(--muted-foreground);
+}
+
+.install-dismiss {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.sheet {
+  width: min(32rem, 100%);
+  max-width: 100%;
+  margin: auto auto 0;
+  padding: 0.75rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 1rem 1rem 0 0;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow-md);
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.sheet h2 {
+  margin: 0.5rem 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.sheet-handle {
+  width: 2.5rem;
+  height: 0.3rem;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.ios-steps {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.ios-steps li + li {
+  margin-top: 0.4rem;
+}
+
+.ios-share {
+  width: 1.15rem;
+  height: 1.15rem;
+  vertical-align: -0.2rem;
+  color: #0a84ff;
+}
+
+.sheet button {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+/* ==========================================================================
+   Phones: touch targets of at least 44px, 16px text in every field (so iOS
+   doesn't zoom in on focus), and room for notches and the home indicator.
+   ========================================================================== */
+@media (max-width: 767px) {
+  input[type="text"],
+  input[type="date"],
+  input[type="time"],
+  input[type="number"],
+  input[type="password"],
+  input[type="search"],
+  input:not([type]),
+  textarea,
+  select,
+  .edit-input {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+  textarea {
+    min-height: 5.5rem;
+  }
+  .data-import-field textarea {
+    font-size: 1rem;
+  }
+
+  :where(
+      .inline-form button,
+      .stacked-form button,
+      .google-actions button,
+      .import-confirm-actions button,
+      .money-form button,
+      .task-form-main button,
+      .quick-add-btn,
+      #goalPlanApply,
+      #dataImportCheckBtn,
+        #iosInstallClose
+    ),
+  .secondary-btn,
+  .file-btn,
+  .backup-actions button,
+  .mood-btn,
+  .view-toggle-btn {
+    min-height: 2.75rem;
+  }
+  .icon-btn,
+  .icon-btn.small,
+  .edit-btn,
+  .delete-btn,
+  .step-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .link-btn {
+    min-height: 2.75rem;
+  }
+
+  /* The tick circle stays small to look at, but takes a 44px tap. */
+  .check-btn {
+    position: relative;
+    width: 1.75rem;
+    height: 1.75rem;
+    font-size: 0.9rem;
+  }
+  .check-btn::after {
+    content: '';
+    position: absolute;
+    inset: -0.5rem;
+  }
+  .item-card {
+    gap: 0.5rem;
+    padding: 0.5rem 0.25rem 0.5rem 0.75rem;
+  }
+
+  .switch {
+    position: relative;
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    inset: -0.7rem -0.25rem;
+  }
+  input[type="range"] {
+    height: 2.75rem;
+  }
+  .area-select.small {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+
+  .toast {
+    bottom: calc(var(--bottom-nav) + env(safe-area-inset-bottom) + 0.75rem);
+    max-width: calc(100% - 2rem);
+  }
+  .toast-undo {
+    min-height: 2.75rem;
+    padding: 0 0.5rem;
+  }
+
+  .install-banner {
+    margin: 0.75rem max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
+  }
+
+  /* Today on a phone: the lists you tick off come first. The header banner
+     already says how much is left, so the four number tiles give way to one
+     slim progress bar. */
+  #todayContent {
+    display: flex;
+    flex-direction: column;
+  }
+  #todayContent > .kpi-strip {
+    display: none;
+  }
+  #todayContent > * {
+    order: 2;
+  }
+  #todayContent > .today-progress {
+    order: 0;
+  }
+  #todayContent > .list-card,
+  #todayContent > .empty-state,
+  #todayContent > .today-empty {
+    order: 1;
+  }
+  .hero {
+    min-height: 0;
+    margin-bottom: 1rem;
+    padding: 1rem 1.1rem;
+  }
+  .hero-title {
+    font-size: 1.25rem;
+  }
+}
+
+.today-progress {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .today-progress {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    color: var(--muted-foreground);
+    font-size: 0.85rem;
+  }
+  .today-progress .progress-track {
+    flex: 1;
+    margin: 0;
+  }
+}
+
+.today-empty {
+  text-align: center;
+}
+
+.today-empty p {
+  margin: 0 0 0.35rem;
+}
+
+.today-empty-title {
+  font-weight: 600;
+}
+
+.today-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 400px) {
+  .calendar-grid {
+    gap: 0.15rem;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Tag chips keep their size but take a 44px-tall tap. */
+  .tag-chip {
+    position: relative;
+  }
+  .tag-chip::after {
+    content: '';
+    position: absolute;
+    inset: -0.8rem -0.15rem;
+  }
+  .tag-row,
+  #journalFilter {
+    row-gap: 0.75rem;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Goals: the title and progress get the full width; the buttons go underneath. */
+  #goalList .item-card {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+  #goalList .item-main {
+    flex: 1 1 100%;
+    padding-right: 0.5rem;
+  }
+  #goalList .goal-controls {
+    margin-left: auto;
   }
 }
