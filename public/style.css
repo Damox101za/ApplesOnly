@@ -575,7 +575,9 @@ select option {
     .quick-add-btn,
     #goalPlanApply,
     #dataImportCheckBtn,
-    #iosInstallClose
+    #iosInstallClose,
+    .checkin-start button,
+    .checkin-actions button
   ) {
   display: inline-flex;
   align-items: center;
@@ -603,7 +605,9 @@ select option {
     .quick-add-btn,
     #goalPlanApply,
     #dataImportCheckBtn,
-    #iosInstallClose
+    #iosInstallClose,
+    .checkin-start button,
+    .checkin-actions button
   ):hover {
   opacity: 0.88;
 }
@@ -3747,4 +3751,162 @@ html[data-bg="off"] .login-bg {
   #goalList .goal-controls {
     margin-left: auto;
   }
+}
+
+/* ---------- Check-in (PHQ-9 / GAD-7) ---------- */
+.checkin-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.checkin-form,
+.checkin-result {
+  margin-bottom: 1rem;
+}
+
+.checkin-lead {
+  margin: 0 0 0.75rem;
+}
+
+.checkin-questions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 1rem;
+}
+
+.checkin-questions fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.checkin-questions legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-weight: 500;
+}
+
+.checkin-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.4rem;
+}
+
+.checkin-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+
+.checkin-option:has(input:checked) {
+  border-color: var(--primary);
+  background: var(--muted);
+}
+
+.checkin-option input {
+  accent-color: var(--primary);
+  margin: 0;
+}
+
+.checkin-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.checkin-score {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.checkin-score-num {
+  font-size: 2.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.checkin-score-max {
+  color: var(--muted-foreground);
+}
+
+.checkin-band {
+  margin-left: 0.5rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.checkin-band[data-band="moderate"],
+.checkin-band[data-band="moderately severe"],
+.checkin-band[data-band="severe"] {
+  color: var(--neg);
+}
+
+.checkin-help {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--neg);
+  border-radius: var(--radius);
+}
+
+.checkin-help a {
+  color: inherit;
+  font-weight: 600;
+}
+
+.checkin-trend {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.checkin-trend-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.checkin-trend-label {
+  min-width: 3.5rem;
+  font-weight: 600;
+}
+
+.checkin-spark {
+  flex: 1;
+  max-width: 14rem;
+  height: 2.75rem;
+}
+
+.checkin-spark polyline {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+
+.checkin-spark circle {
+  fill: var(--primary);
+}
+
+.checkin-trend-last {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }

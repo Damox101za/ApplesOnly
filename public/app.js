@@ -10,6 +10,7 @@ const STORAGE_KEYS = {
   lastGoogleSyncAt: 'lifeTracker.lastGoogleSyncAt',
   taskViewMode: 'lifeTracker.taskViewMode',
   wheelRatings: 'lifeTracker.wheelRatings',
+  checkins: 'lifeTracker.checkins', // PHQ-9 / GAD-7 results (synced)
   projects: 'lifeTracker.projects',
   money: 'lifeTracker.money',
   expenses: 'lifeTracker.expenses',
@@ -269,6 +270,7 @@ const ICON_PATHS = {
   wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
   'check-circle': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>',
   'alert-triangle': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   'trending-up': '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
@@ -288,7 +290,7 @@ function icon(name, cls = '') {
 const NAV = [
   { group: 'Daily', items: [['today', 'Today', 'sun'], ['tasks', 'Tasks', 'list-checks'], ['calendar', 'Calendar', 'calendar'], ['habits', 'Habits', 'flame'], ['journal', 'Journal', 'book-open']] },
   { group: 'Plan', items: [['goals', 'Goals', 'target'], ['projects', 'Projects', 'folder']] },
-  { group: 'Insights', items: [['dashboard', 'Dashboard', 'layout-dashboard'], ['wheel', 'Life Wheel', 'hexagon'], ['money', 'Money', 'wallet']] },
+  { group: 'Insights', items: [['dashboard', 'Dashboard', 'layout-dashboard'], ['wheel', 'Life Wheel', 'hexagon'], ['checkin', 'Check-in', 'heart'], ['money', 'Money', 'wallet']] },
   { group: 'App', items: [['settings', 'Settings', 'settings']] },
 ];
 
@@ -388,6 +390,7 @@ function listFor(type) {
   if (type === 'goal') return goals;
   if (type === 'project') return projects;
   if (type === 'expense') return expenses;
+  if (type === 'checkin') return checkins;
   return tasks;
 }
 
@@ -397,6 +400,7 @@ function saveList(type) {
   else if (type === 'goal') save(STORAGE_KEYS.goals, goals);
   else if (type === 'project') save(STORAGE_KEYS.projects, projects);
   else if (type === 'expense') save(STORAGE_KEYS.expenses, expenses);
+  else if (type === 'checkin') save(STORAGE_KEYS.checkins, checkins);
   else save(STORAGE_KEYS.tasks, tasks);
 }
 
@@ -2490,6 +2494,7 @@ async function exportBackup(password = '') {
     money,
     expenses,
     wheelRatings,
+    checkins,
     imports: importLog,
   };
   const json = JSON.stringify(payload, null, 2);
@@ -2517,7 +2522,8 @@ function isValidBackup(data) {
     Array.isArray(data.goals) &&
     (data.tasks === undefined || Array.isArray(data.tasks)) &&
     (data.projects === undefined || Array.isArray(data.projects)) &&
-    (data.expenses === undefined || Array.isArray(data.expenses))
+    (data.expenses === undefined || Array.isArray(data.expenses)) &&
+    (data.checkins === undefined || Array.isArray(data.checkins))
   );
 }
 
@@ -2651,7 +2657,7 @@ function confirmImport() {
   if (!pendingImport) return;
   // Have the account keep what it has now as an earlier version first.
   if (window.CloudSync && CloudSync.isEnabled()) CloudSync.keepVersionBeforeNextSave();
-  const previous = { habits, journal, goals, tasks, projects, money, expenses, importLog };
+  const previous = { habits, journal, goals, tasks, projects, money, expenses, importLog, checkins };
   const migrated = migrate({
     habits: pendingImport.habits,
     journal: pendingImport.journal,
@@ -2681,6 +2687,9 @@ function confirmImport() {
     wheelRatings = pendingImport.wheelRatings;
     save(STORAGE_KEYS.wheelRatings, wheelRatings);
   }
+  checkins = Array.isArray(pendingImport.checkins) ? pendingImport.checkins : [];
+  save(STORAGE_KEYS.checkins, checkins);
+  renderCheckins();
   renderHabits();
   renderJournal();
   renderTasksAndGoals();
@@ -2696,6 +2705,9 @@ function confirmImport() {
     money = previous.money;
     expenses = previous.expenses;
     importLog = previous.importLog;
+    checkins = previous.checkins;
+    save(STORAGE_KEYS.checkins, checkins);
+    renderCheckins();
     save(STORAGE_KEYS.imports, importLog);
     save(STORAGE_KEYS.expenses, expenses);
     save(STORAGE_KEYS.habits, habits);
@@ -3093,7 +3105,9 @@ window.addEventListener('storage', (e) => {
   money = load(STORAGE_KEYS.money, {});
   expenses = loadExpenses();
   wheelRatings = load(STORAGE_KEYS.wheelRatings, {});
+  checkins = load(STORAGE_KEYS.checkins, []);
   importLog = loadImportLog();
+  renderCheckins();
   renderHabits();
   renderJournal();
   renderTasksAndGoals();
@@ -3931,6 +3945,259 @@ document.getElementById('wheelList').addEventListener('input', (e) => {
 });
 document.getElementById('wheelList').addEventListener('change', (e) => {
   if (e.target.closest('[data-rate]')) save(STORAGE_KEYS.wheelRatings, wheelRatings);
+});
+
+// ---------- Check-in (PHQ-9 / GAD-7) ----------
+// Standard, freely usable screening questionnaires. Each answer is 0-3; the
+// total maps to a severity band. Results are kept so the trend is visible.
+// A score is a prompt to look closer, never a diagnosis.
+const CHECKIN_OPTIONS = ['Not at all', 'Several days', 'More than half the days', 'Nearly every day'];
+const CHECKIN_TESTS = {
+  phq9: {
+    name: 'Mood check (PHQ-9)',
+    short: 'PHQ-9',
+    max: 27,
+    questions: [
+      'Little interest or pleasure in doing things',
+      'Feeling down, depressed, or hopeless',
+      'Trouble falling or staying asleep, or sleeping too much',
+      'Feeling tired or having little energy',
+      'Poor appetite or overeating',
+      'Feeling bad about yourself, or that you are a failure or have let yourself or your family down',
+      'Trouble concentrating on things, such as reading or watching TV',
+      'Moving or speaking so slowly that other people could have noticed, or being so fidgety or restless that you have been moving around a lot more than usual',
+      'Thoughts that you would be better off dead, or of hurting yourself in some way',
+    ],
+    bands: [
+      [4, 'Minimal'],
+      [9, 'Mild'],
+      [14, 'Moderate'],
+      [19, 'Moderately severe'],
+      [27, 'Severe'],
+    ],
+  },
+  gad7: {
+    name: 'Anxiety check (GAD-7)',
+    short: 'GAD-7',
+    max: 21,
+    questions: [
+      'Feeling nervous, anxious, or on edge',
+      'Not being able to stop or control worrying',
+      'Worrying too much about different things',
+      'Trouble relaxing',
+      'Being so restless that it is hard to sit still',
+      'Becoming easily annoyed or irritable',
+      'Feeling afraid, as if something awful might happen',
+    ],
+    bands: [
+      [4, 'Minimal'],
+      [9, 'Mild'],
+      [14, 'Moderate'],
+      [21, 'Severe'],
+    ],
+  },
+};
+const CHECKIN_HELP_HTML = `
+  <div class="checkin-help" role="alert">
+    <strong>Please talk to someone today.</strong>
+    <span>SADAG Suicide Crisis Helpline (24 hours, free): <a href="tel:0800567567">0800 567 567</a></span>
+    <span>Cipla Mental Health Helpline (24 hours, free): <a href="tel:0800456789">0800 456 789</a></span>
+    <span>In an emergency, call <a href="tel:112">112</a> from a cell phone.</span>
+  </div>`;
+
+let checkins = load(STORAGE_KEYS.checkins, []);
+if (!Array.isArray(checkins)) checkins = [];
+let activeCheckin = null; // test id while the form is open
+
+function checkinBand(test, score) {
+  const band = CHECKIN_TESTS[test].bands.find(([upTo]) => score <= upTo);
+  return band ? band[1] : '';
+}
+
+function latestCheckin(test) {
+  return checkins
+    .filter((c) => c.test === test)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+}
+
+function checkinNeedsHelp(entry) {
+  return entry.test === 'phq9' && Array.isArray(entry.answers) && entry.answers[8] > 0;
+}
+
+function startCheckin(test) {
+  const t = CHECKIN_TESTS[test];
+  if (!t) return;
+  activeCheckin = test;
+  const form = document.getElementById('checkinForm');
+  form.innerHTML = `
+    <header class="card-head"><div class="card-title"><span>${escapeHtml(t.name)}</span></div></header>
+    <p class="checkin-lead">Over the <strong>last 2 weeks</strong>, how often have you been bothered by the following?</p>
+    <ol class="checkin-questions">
+      ${t.questions
+        .map(
+          (q, i) => `
+        <li>
+          <fieldset>
+            <legend>${i + 1}. ${escapeHtml(q)}</legend>
+            <div class="checkin-options">
+              ${CHECKIN_OPTIONS.map(
+                (label, v) => `
+                <label class="checkin-option">
+                  <input type="radio" name="q${i}" value="${v}" required>
+                  <span>${escapeHtml(label)}</span>
+                </label>`
+              ).join('')}
+            </div>
+          </fieldset>
+        </li>`
+        )
+        .join('')}
+    </ol>
+    <div class="checkin-actions">
+      <button type="submit">See my score</button>
+      <button type="button" class="secondary-btn" data-cancel-checkin>Cancel</button>
+    </div>`;
+  form.hidden = false;
+  document.getElementById('checkinResult').hidden = true;
+  form.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function closeCheckinForm() {
+  activeCheckin = null;
+  const form = document.getElementById('checkinForm');
+  form.hidden = true;
+  form.innerHTML = '';
+}
+
+function checkinAdvice(entry) {
+  const { score } = entry;
+  if (score >= 15) return 'This is a high score. Please book a visit with a GP, psychologist or psychiatrist soon and show them this result.';
+  if (score >= 10) return 'This score is worth talking to a GP or psychologist about. Show them this result.';
+  if (score >= 5) return 'Some symptoms. Keep checking in every 2 weeks; if it stays here or rises, talk to a GP.';
+  return 'Few or no symptoms right now. Check in again in 2 weeks to keep the trend going.';
+}
+
+function showCheckinResult(entry) {
+  const t = CHECKIN_TESTS[entry.test];
+  const box = document.getElementById('checkinResult');
+  const previous = checkins
+    .filter((c) => c.test === entry.test && c.id !== entry.id && c.createdAt < entry.createdAt)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const change = previous
+    ? entry.score === previous.score
+      ? 'Same as last time.'
+      : `${entry.score > previous.score ? 'Up' : 'Down'} ${Math.abs(entry.score - previous.score)} from last time (${previous.score}).`
+    : '';
+  box.innerHTML = `
+    <header class="card-head"><div class="card-title"><span>${escapeHtml(t.name)}</span></div></header>
+    <div class="checkin-score">
+      <span class="checkin-score-num">${entry.score}</span><span class="checkin-score-max">/ ${t.max}</span>
+      <span class="checkin-band" data-band="${escapeHtml(checkinBand(entry.test, entry.score).toLowerCase())}">${escapeHtml(checkinBand(entry.test, entry.score))}</span>
+    </div>
+    ${change ? `<p class="item-meta">${escapeHtml(change)}</p>` : ''}
+    ${checkinNeedsHelp(entry) ? CHECKIN_HELP_HTML : ''}
+    <p>${escapeHtml(checkinAdvice(entry))}</p>
+    <p class="item-meta">This is a screening tool, not a diagnosis.</p>`;
+  box.hidden = false;
+  box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function checkinSparkline(test) {
+  const points = checkins
+    .filter((c) => c.test === test)
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-12);
+  const t = CHECKIN_TESTS[test];
+  if (!points.length) return `<div class="checkin-trend-row"><span class="checkin-trend-label">${t.short}</span><span class="item-meta">No check-ins yet</span></div>`;
+  const w = 160;
+  const h = 40;
+  const step = points.length > 1 ? w / (points.length - 1) : 0;
+  const coords = points.map((p, i) => [points.length > 1 ? i * step : w / 2, h - (p.score / t.max) * h]);
+  const line = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const last = points[points.length - 1];
+  return `
+    <div class="checkin-trend-row">
+      <span class="checkin-trend-label">${t.short}</span>
+      <svg class="checkin-spark" viewBox="-4 -4 ${w + 8} ${h + 8}" role="img" aria-label="${t.short} scores over time">
+        <polyline points="${line}"/>
+        ${coords.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5"/>`).join('')}
+      </svg>
+      <span class="checkin-trend-last">${last.score} · ${escapeHtml(checkinBand(test, last.score))}</span>
+    </div>`;
+}
+
+function renderCheckins() {
+  const trend = document.getElementById('checkinTrend');
+  const list = document.getElementById('checkinHistory');
+  if (!trend || !list) return;
+  trend.innerHTML = checkinSparkline('phq9') + checkinSparkline('gad7');
+  const sorted = [...checkins].filter((c) => CHECKIN_TESTS[c.test]).sort((a, b) => b.createdAt - a.createdAt);
+  list.innerHTML = sorted.length
+    ? sorted
+        .map((c) => {
+          const t = CHECKIN_TESTS[c.test];
+          const when = new Date(c.createdAt);
+          return `
+      <li class="item-card">
+        <div class="item-main">
+          <div class="item-title">${t.short}: ${c.score} · ${escapeHtml(checkinBand(c.test, c.score))}</div>
+          <div class="item-meta">${escapeHtml(dayMonth(localDateKey(when)))} · ${escapeHtml(when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>
+        </div>
+        <button type="button" class="secondary-btn" data-view-checkin="${escapeHtml(c.id)}">View</button>
+        <button type="button" class="icon-btn small" data-delete-checkin="${escapeHtml(c.id)}" aria-label="Delete check-in">✕</button>
+      </li>`;
+        })
+        .join('')
+    : '';
+}
+
+document.getElementById('checkinStart').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-start-test]');
+  if (btn) startCheckin(btn.dataset.startTest);
+});
+
+document.getElementById('checkinForm').addEventListener('click', (e) => {
+  if (e.target.closest('[data-cancel-checkin]')) closeCheckinForm();
+});
+
+document.getElementById('checkinForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const test = activeCheckin;
+  const t = CHECKIN_TESTS[test];
+  if (!t) return;
+  const form = e.target;
+  const answers = t.questions.map((_, i) => Number((form.querySelector(`input[name="q${i}"]:checked`) || {}).value));
+  if (answers.some((v) => !Number.isInteger(v))) {
+    form.reportValidity();
+    return;
+  }
+  const entry = {
+    id: uid(),
+    test,
+    answers,
+    score: answers.reduce((sum, v) => sum + v, 0),
+    createdAt: Date.now(),
+  };
+  checkins.push(entry);
+  save(STORAGE_KEYS.checkins, checkins);
+  closeCheckinForm();
+  renderCheckins();
+  renderBanner();
+  showCheckinResult(entry);
+});
+
+document.getElementById('checkinHistory').addEventListener('click', (e) => {
+  const view = e.target.closest('[data-view-checkin]');
+  if (view) {
+    const entry = checkins.find((c) => c.id === view.dataset.viewCheckin);
+    if (entry) showCheckinResult(entry);
+    return;
+  }
+  const del = e.target.closest('[data-delete-checkin]');
+  if (del) {
+    document.getElementById('checkinResult').hidden = true;
+    queueDelete('checkin', checkins, del.dataset.deleteCheckin, renderCheckins);
+  }
 });
 
 document.getElementById('habitArea').innerHTML = areaOptionsHTML(null);
@@ -4904,6 +5171,13 @@ function bannerFor(tab) {
       const avg = scores.reduce((sum, s) => sum + s.score, 0) / scores.length;
       return { title: 'Balance check', sub: `Average ${avg.toFixed(1)} out of 10 across ${scores.length} areas` };
     }
+    case 'checkin': {
+      const latest = [...checkins].filter((c) => CHECKIN_TESTS[c.test]).sort((a, b) => b.createdAt - a.createdAt)[0];
+      return {
+        title: 'How have you been?',
+        sub: latest ? `Last check-in ${dayMonth(localDateKey(new Date(latest.createdAt)))} · ${CHECKIN_TESTS[latest.test].short} ${latest.score}` : 'Take a 2-minute check-in',
+      };
+    }
     case 'settings':
       return { title: 'Make it yours', sub: 'Appearance, calendar connections and backups' };
     case 'money': {
@@ -5339,6 +5613,7 @@ renderProjects();
 renderMoney();
 renderDashboard();
 renderImportHistory();
+renderCheckins();
 appReady = true;
 renderBanner();
 renderNotificationSetting();
@@ -5352,7 +5627,9 @@ function reloadFromStorage() {
   money = load(STORAGE_KEYS.money, {});
   expenses = loadExpenses();
   wheelRatings = load(STORAGE_KEYS.wheelRatings, {});
+  checkins = load(STORAGE_KEYS.checkins, []);
   importLog = loadImportLog();
+  renderCheckins();
   renderHabits();
   renderJournal();
   renderGoals();
