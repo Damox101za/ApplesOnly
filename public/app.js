@@ -3947,16 +3947,35 @@ document.getElementById('wheelList').addEventListener('change', (e) => {
   if (e.target.closest('[data-rate]')) save(STORAGE_KEYS.wheelRatings, wheelRatings);
 });
 
-// ---------- Check-in (PHQ-9 / GAD-7) ----------
-// Standard, freely usable screening questionnaires. Each answer is 0-3; the
-// total maps to a severity band. Results are kept so the trend is visible.
-// A score is a prompt to look closer, never a diagnosis.
-const CHECKIN_OPTIONS = ['Not at all', 'Several days', 'More than half the days', 'Nearly every day'];
+// ---------- Check-in (screening questionnaires) ----------
+// Standard, freely usable screening tools. Each test lists its questions and
+// answer choices and knows how to score itself. Results are kept so the trend
+// is visible. A result is a prompt to look closer, never a diagnosis.
+const FREQ_2W = ['Not at all', 'Several days', 'More than half the days', 'Nearly every day'];
+const ASRS_OPTS = ['Never', 'Rarely', 'Sometimes', 'Often', 'Very often'];
+const PCL_OPTS = ['Not at all', 'A little bit', 'Moderately', 'Quite a bit', 'Extremely'];
+const YES_NO = ['No', 'Yes'];
+const AUDIT_FREQ = ['Never', 'Less than monthly', 'Monthly', 'Weekly', 'Daily or almost daily'];
+const AUDIT_HARM = [
+  ['No', 0],
+  ['Yes, but not in the last year', 2],
+  ['Yes, during the last year', 4],
+];
+
+const sum = (answers) => answers.reduce((total, v) => total + v, 0);
+function bandFor(bands, score) {
+  const band = bands.find(([upTo]) => score <= upTo);
+  return band ? { band: band[1], level: band[2] } : { band: '', level: 'low' };
+}
+
 const CHECKIN_TESTS = {
   phq9: {
-    name: 'Mood check (PHQ-9)',
+    name: 'Mood check',
     short: 'PHQ-9',
+    about: 'Depression · 9 questions',
+    lead: 'Over the <strong>last 2 weeks</strong>, how often have you been bothered by the following?',
     max: 27,
+    options: FREQ_2W,
     questions: [
       'Little interest or pleasure in doing things',
       'Feeling down, depressed, or hopeless',
@@ -3968,18 +3987,23 @@ const CHECKIN_TESTS = {
       'Moving or speaking so slowly that other people could have noticed, or being so fidgety or restless that you have been moving around a lot more than usual',
       'Thoughts that you would be better off dead, or of hurting yourself in some way',
     ],
-    bands: [
-      [4, 'Minimal'],
-      [9, 'Mild'],
-      [14, 'Moderate'],
-      [19, 'Moderately severe'],
-      [27, 'Severe'],
-    ],
+    result(a) {
+      const score = sum(a);
+      const { band, level } = bandFor(
+        [[4, 'Minimal', 'low'], [9, 'Mild', 'low'], [14, 'Moderate', 'mid'], [19, 'Moderately severe', 'high'], [27, 'Severe', 'high']],
+        score
+      );
+      return { score, band, level, advice: severityAdvice(score) };
+    },
+    help: (a) => (a[8] > 0 ? 'crisis' : null),
   },
   gad7: {
-    name: 'Anxiety check (GAD-7)',
+    name: 'Anxiety check',
     short: 'GAD-7',
+    about: 'Anxiety · 7 questions',
+    lead: 'Over the <strong>last 2 weeks</strong>, how often have you been bothered by the following?',
     max: 21,
+    options: FREQ_2W,
     questions: [
       'Feeling nervous, anxious, or on edge',
       'Not being able to stop or control worrying',
@@ -3989,29 +4013,203 @@ const CHECKIN_TESTS = {
       'Becoming easily annoyed or irritable',
       'Feeling afraid, as if something awful might happen',
     ],
-    bands: [
-      [4, 'Minimal'],
-      [9, 'Mild'],
-      [14, 'Moderate'],
-      [21, 'Severe'],
+    result(a) {
+      const score = sum(a);
+      const { band, level } = bandFor([[4, 'Minimal', 'low'], [9, 'Mild', 'low'], [14, 'Moderate', 'mid'], [21, 'Severe', 'high']], score);
+      return { score, band, level, advice: severityAdvice(score) };
+    },
+  },
+  asrs: {
+    name: 'ADHD check',
+    short: 'ASRS',
+    about: 'Adult ADHD · 6 questions',
+    lead: 'Thinking about the <strong>last 6 months</strong>, how often:',
+    max: 6,
+    options: ASRS_OPTS,
+    questions: [
+      'Do you have trouble wrapping up the final details of a project, once the challenging parts have been done?',
+      'Do you have difficulty getting things in order when you have to do a task that requires organisation?',
+      'Do you have problems remembering appointments or obligations?',
+      'When you have a task that requires a lot of thought, do you avoid or delay getting started?',
+      'Do you fidget or squirm with your hands or feet when you have to sit down for a long time?',
+      'Do you feel overly active and compelled to do things, like you were driven by a motor?',
     ],
+    // Questions 1-3 count from "Sometimes", 4-6 from "Often" (ASRS v1.1 Part A).
+    result(a) {
+      const score = a.filter((v, i) => v >= (i < 3 ? 2 : 3)).length;
+      const flagged = score >= 4;
+      return {
+        score,
+        band: flagged ? 'Consistent with ADHD' : 'Not flagged',
+        level: flagged ? 'high' : 'low',
+        advice: flagged
+          ? `${score} of 6 answers are in the range that matters. That is consistent with adult ADHD and worth a full assessment by a psychiatrist or psychologist.`
+          : `${score} of 6 answers are in the range that matters (4 or more flags it). This short screener doesn’t point to ADHD, but if focus problems affect your work or life, it’s still worth raising with a doctor.`,
+      };
+    },
+  },
+  mdq: {
+    name: 'Bipolar check',
+    short: 'MDQ',
+    about: 'Bipolar · 15 questions',
+    lead: 'Has there <strong>ever</strong> been a period of time when you were not your usual self and…',
+    max: 13,
+    options: YES_NO,
+    questions: [
+      '…you felt so good or so hyper that other people thought you were not your normal self, or you were so hyper that you got into trouble?',
+      '…you were so irritable that you shouted at people or started fights or arguments?',
+      '…you felt much more self-confident than usual?',
+      '…you got much less sleep than usual and found you didn’t really miss it?',
+      '…you were much more talkative or spoke much faster than usual?',
+      '…thoughts raced through your head or you couldn’t slow your mind down?',
+      '…you were so easily distracted by things around you that you had trouble concentrating or staying on track?',
+      '…you had much more energy than usual?',
+      '…you were much more active or did many more things than usual?',
+      '…you were much more social or outgoing than usual, for example phoning friends in the middle of the night?',
+      '…you were much more interested in sex than usual?',
+      '…you did things that were unusual for you, or that other people might have thought were excessive, foolish, or risky?',
+      '…spending money got you or your family into trouble?',
+      { text: 'If you answered Yes to more than one of the above, have several of these ever happened during the same period of time?' },
+      {
+        text: 'How much of a problem did any of these cause you, like being unable to work, having family, money or legal troubles, or getting into arguments or fights?',
+        options: ['No problem', 'Minor problem', 'Moderate problem', 'Serious problem'],
+      },
+    ],
+    // Positive screen: 7+ Yes in part 1, Yes to "same period", and a moderate or serious problem.
+    result(a) {
+      const score = sum(a.slice(0, 13));
+      const positive = score >= 7 && a[13] === 1 && a[14] >= 2;
+      return {
+        score,
+        band: positive ? 'Positive screen' : 'Negative screen',
+        level: positive ? 'high' : 'low',
+        advice: positive
+          ? `${score} of 13 Yes, at the same time, causing a real problem. That is a positive screen for bipolar disorder. Please discuss it with a psychiatrist or GP; only they can diagnose it.`
+          : `${score} of 13 Yes. The screen needs 7 or more, happening at the same time and causing a moderate or serious problem. It can miss milder forms, so if mood swings worry you, still talk to a doctor.`,
+      };
+    },
+  },
+  pcl5: {
+    name: 'Trauma (PTSD) check',
+    short: 'PCL-5',
+    about: 'PTSD · 20 questions',
+    lead: 'Think of a very stressful experience. In the <strong>past month</strong>, how much were you bothered by:',
+    max: 80,
+    options: PCL_OPTS,
+    questions: [
+      'Repeated, disturbing, and unwanted memories of the stressful experience?',
+      'Repeated, disturbing dreams of the stressful experience?',
+      'Suddenly feeling or acting as if the stressful experience were actually happening again (as if you were back there reliving it)?',
+      'Feeling very upset when something reminded you of the stressful experience?',
+      'Having strong physical reactions when something reminded you of it (for example, heart pounding, trouble breathing, sweating)?',
+      'Avoiding memories, thoughts, or feelings related to the stressful experience?',
+      'Avoiding external reminders of it (for example, people, places, conversations, activities, objects, or situations)?',
+      'Trouble remembering important parts of the stressful experience?',
+      'Having strong negative beliefs about yourself, other people, or the world (for example: I am bad, no one can be trusted, the world is completely dangerous)?',
+      'Blaming yourself or someone else for the stressful experience or what happened after it?',
+      'Having strong negative feelings such as fear, horror, anger, guilt, or shame?',
+      'Loss of interest in activities that you used to enjoy?',
+      'Feeling distant or cut off from other people?',
+      'Trouble experiencing positive feelings (for example, being unable to feel happiness or loving feelings for people close to you)?',
+      'Irritable behaviour, angry outbursts, or acting aggressively?',
+      'Taking too many risks or doing things that could cause you harm?',
+      'Being “superalert” or watchful or on guard?',
+      'Feeling jumpy or easily startled?',
+      'Having difficulty concentrating?',
+      'Trouble falling or staying asleep?',
+    ],
+    result(a) {
+      const score = sum(a);
+      const { band, level } = bandFor([[19, 'Low', 'low'], [32, 'Some symptoms', 'mid'], [80, 'Probable PTSD', 'high']], score);
+      return {
+        score,
+        band,
+        level,
+        advice:
+          score >= 33
+            ? 'This is at or above the usual cut-off (33). Please see a psychologist or psychiatrist who works with trauma; PTSD responds well to treatment.'
+            : score >= 20
+              ? 'Below the usual cut-off of 33, but these symptoms are real. If they get in the way of your life, talk to a psychologist.'
+              : 'Few symptoms right now. Check in again if things change.',
+      };
+    },
+    help: (a) => (a[15] >= 2 ? 'crisis' : null),
+  },
+  audit: {
+    name: 'Alcohol check',
+    short: 'AUDIT',
+    about: 'Alcohol use · 10 questions',
+    lead: 'One <strong>drink</strong> = a can of beer, a glass of wine, or a tot of spirits. Questions 3 to 8 are about the <strong>last year</strong>.',
+    max: 40,
+    questions: [
+      { text: 'How often do you have a drink containing alcohol?', options: ['Never', 'Monthly or less', '2 to 4 times a month', '2 to 3 times a week', '4 or more times a week'] },
+      { text: 'How many drinks do you have on a typical day when you are drinking?', options: ['1 or 2', '3 or 4', '5 or 6', '7 to 9', '10 or more'] },
+      { text: 'How often do you have six or more drinks on one occasion?', options: AUDIT_FREQ },
+      { text: 'How often have you found that you were not able to stop drinking once you had started?', options: AUDIT_FREQ },
+      { text: 'How often have you failed to do what was normally expected of you because of drinking?', options: AUDIT_FREQ },
+      { text: 'How often have you needed a first drink in the morning to get yourself going after a heavy drinking session?', options: AUDIT_FREQ },
+      { text: 'How often have you had a feeling of guilt or remorse after drinking?', options: AUDIT_FREQ },
+      { text: 'How often have you been unable to remember what happened the night before because you had been drinking?', options: AUDIT_FREQ },
+      { text: 'Have you or someone else been injured because of your drinking?', options: AUDIT_HARM },
+      { text: 'Has a relative, friend, doctor or other health worker been concerned about your drinking or suggested you cut down?', options: AUDIT_HARM },
+    ],
+    result(a) {
+      const score = sum(a);
+      const { band, level } = bandFor(
+        [[7, 'Low risk', 'low'], [15, 'Risky drinking', 'mid'], [19, 'Harmful drinking', 'high'], [40, 'Possible dependence', 'high']],
+        score
+      );
+      const advice = {
+        'Low risk': 'Low-risk drinking. Keep it there.',
+        'Risky drinking': 'Your drinking is at a level that raises health risks. Try cutting down: set drink-free days and a limit per occasion.',
+        'Harmful drinking': 'Your drinking is likely already causing harm. Talk to a GP about cutting down; support makes it much easier.',
+        'Possible dependence': 'This range suggests possible alcohol dependence. Please see a GP before stopping suddenly, as heavy drinkers can need medical help to stop safely.',
+      }[band];
+      return { score, band, level, advice };
+    },
+    help: (a) => (sum(a) >= 16 ? 'alcohol' : null),
   },
 };
-const CHECKIN_HELP_HTML = `
+
+const CHECKIN_HELP_HTML = {
+  crisis: `
   <div class="checkin-help" role="alert">
     <strong>Please talk to someone today.</strong>
     <span>SADAG Suicide Crisis Helpline (24 hours, free): <a href="tel:0800567567">0800 567 567</a></span>
     <span>Cipla Mental Health Helpline (24 hours, free): <a href="tel:0800456789">0800 456 789</a></span>
     <span>In an emergency, call <a href="tel:112">112</a> from a cell phone.</span>
-  </div>`;
+  </div>`,
+  alcohol: `
+  <div class="checkin-help">
+    <strong>Free, confidential support</strong>
+    <span>Substance Abuse Helpline (24 hours, free): <a href="tel:0800121314">0800 12 13 14</a> or SMS 32312</span>
+  </div>`,
+};
+
+function severityAdvice(score) {
+  if (score >= 15) return 'This is a high score. Please book a visit with a GP, psychologist or psychiatrist soon and show them this result.';
+  if (score >= 10) return 'This score is worth talking to a GP or psychologist about. Show them this result.';
+  if (score >= 5) return 'Some symptoms. Keep checking in every 2 weeks; if it stays here or rises, talk to a GP.';
+  return 'Few or no symptoms right now. Check in again in 2 weeks to keep the trend going.';
+}
+
+// Every question as { text, options: [[label, points], ...] }.
+function checkinQuestions(test) {
+  const t = CHECKIN_TESTS[test];
+  return t.questions.map((q) => {
+    const text = typeof q === 'string' ? q : q.text;
+    const opts = (typeof q === 'object' && q.options) || t.options;
+    return { text, options: opts.map((o, i) => (Array.isArray(o) ? o : [o, i])) };
+  });
+}
 
 let checkins = load(STORAGE_KEYS.checkins, []);
 if (!Array.isArray(checkins)) checkins = [];
 let activeCheckin = null; // test id while the form is open
 
-function checkinBand(test, score) {
-  const band = CHECKIN_TESTS[test].bands.find(([upTo]) => score <= upTo);
-  return band ? band[1] : '';
+function checkinResultOf(entry) {
+  const t = CHECKIN_TESTS[entry.test];
+  return t && Array.isArray(entry.answers) ? t.result(entry.answers) : { score: entry.score, band: '', level: 'low', advice: '' };
 }
 
 function latestCheckin(test) {
@@ -4020,9 +4218,15 @@ function latestCheckin(test) {
     .sort((a, b) => b.createdAt - a.createdAt)[0];
 }
 
-function checkinNeedsHelp(entry) {
-  return entry.test === 'phq9' && Array.isArray(entry.answers) && entry.answers[8] > 0;
-}
+document.getElementById('checkinStart').innerHTML = Object.entries(CHECKIN_TESTS)
+  .map(
+    ([id, t]) => `
+  <button type="button" class="checkin-pick" data-start-test="${id}">
+    <span class="checkin-pick-name">${escapeHtml(t.name)}</span>
+    <span class="checkin-pick-about">${escapeHtml(t.short)} · ${escapeHtml(t.about)}</span>
+  </button>`
+  )
+  .join('');
 
 function startCheckin(test) {
   const t = CHECKIN_TESTS[test];
@@ -4030,23 +4234,25 @@ function startCheckin(test) {
   activeCheckin = test;
   const form = document.getElementById('checkinForm');
   form.innerHTML = `
-    <header class="card-head"><div class="card-title"><span>${escapeHtml(t.name)}</span></div></header>
-    <p class="checkin-lead">Over the <strong>last 2 weeks</strong>, how often have you been bothered by the following?</p>
+    <header class="card-head"><div class="card-title"><span>${escapeHtml(t.name)} (${escapeHtml(t.short)})</span></div></header>
+    <p class="checkin-lead">${t.lead}</p>
     <ol class="checkin-questions">
-      ${t.questions
+      ${checkinQuestions(test)
         .map(
           (q, i) => `
         <li>
           <fieldset>
-            <legend>${i + 1}. ${escapeHtml(q)}</legend>
+            <legend>${i + 1}. ${escapeHtml(q.text)}</legend>
             <div class="checkin-options">
-              ${CHECKIN_OPTIONS.map(
-                (label, v) => `
+              ${q.options
+                .map(
+                  ([label], v) => `
                 <label class="checkin-option">
                   <input type="radio" name="q${i}" value="${v}" required>
                   <span>${escapeHtml(label)}</span>
                 </label>`
-              ).join('')}
+                )
+                .join('')}
             </div>
           </fieldset>
         </li>`
@@ -4054,7 +4260,7 @@ function startCheckin(test) {
         .join('')}
     </ol>
     <div class="checkin-actions">
-      <button type="submit">See my score</button>
+      <button type="submit">See my result</button>
       <button type="button" class="secondary-btn" data-cancel-checkin>Cancel</button>
     </div>`;
   form.hidden = false;
@@ -4069,34 +4275,29 @@ function closeCheckinForm() {
   form.innerHTML = '';
 }
 
-function checkinAdvice(entry) {
-  const { score } = entry;
-  if (score >= 15) return 'This is a high score. Please book a visit with a GP, psychologist or psychiatrist soon and show them this result.';
-  if (score >= 10) return 'This score is worth talking to a GP or psychologist about. Show them this result.';
-  if (score >= 5) return 'Some symptoms. Keep checking in every 2 weeks; if it stays here or rises, talk to a GP.';
-  return 'Few or no symptoms right now. Check in again in 2 weeks to keep the trend going.';
-}
-
 function showCheckinResult(entry) {
   const t = CHECKIN_TESTS[entry.test];
+  if (!t) return;
+  const r = checkinResultOf(entry);
   const box = document.getElementById('checkinResult');
   const previous = checkins
     .filter((c) => c.test === entry.test && c.id !== entry.id && c.createdAt < entry.createdAt)
     .sort((a, b) => b.createdAt - a.createdAt)[0];
   const change = previous
-    ? entry.score === previous.score
+    ? r.score === previous.score
       ? 'Same as last time.'
-      : `${entry.score > previous.score ? 'Up' : 'Down'} ${Math.abs(entry.score - previous.score)} from last time (${previous.score}).`
+      : `${r.score > previous.score ? 'Up' : 'Down'} ${Math.abs(r.score - previous.score)} from last time (${previous.score}).`
     : '';
+  const helpKind = t.help ? t.help(entry.answers || []) : null;
   box.innerHTML = `
-    <header class="card-head"><div class="card-title"><span>${escapeHtml(t.name)}</span></div></header>
+    <header class="card-head"><div class="card-title"><span>${escapeHtml(t.name)} (${escapeHtml(t.short)})</span></div></header>
     <div class="checkin-score">
-      <span class="checkin-score-num">${entry.score}</span><span class="checkin-score-max">/ ${t.max}</span>
-      <span class="checkin-band" data-band="${escapeHtml(checkinBand(entry.test, entry.score).toLowerCase())}">${escapeHtml(checkinBand(entry.test, entry.score))}</span>
+      <span class="checkin-score-num">${r.score}</span><span class="checkin-score-max">/ ${t.max}</span>
+      <span class="checkin-band" data-level="${r.level}">${escapeHtml(r.band)}</span>
     </div>
     ${change ? `<p class="item-meta">${escapeHtml(change)}</p>` : ''}
-    ${checkinNeedsHelp(entry) ? CHECKIN_HELP_HTML : ''}
-    <p>${escapeHtml(checkinAdvice(entry))}</p>
+    ${helpKind ? CHECKIN_HELP_HTML[helpKind] : ''}
+    <p>${escapeHtml(r.advice)}</p>
     <p class="item-meta">This is a screening tool, not a diagnosis.</p>`;
   box.hidden = false;
   box.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -4107,12 +4308,12 @@ function checkinSparkline(test) {
     .filter((c) => c.test === test)
     .sort((a, b) => a.createdAt - b.createdAt)
     .slice(-12);
+  if (!points.length) return '';
   const t = CHECKIN_TESTS[test];
-  if (!points.length) return `<div class="checkin-trend-row"><span class="checkin-trend-label">${t.short}</span><span class="item-meta">No check-ins yet</span></div>`;
   const w = 160;
   const h = 40;
   const step = points.length > 1 ? w / (points.length - 1) : 0;
-  const coords = points.map((p, i) => [points.length > 1 ? i * step : w / 2, h - (p.score / t.max) * h]);
+  const coords = points.map((p, i) => [points.length > 1 ? i * step : w / 2, h - (Math.min(p.score, t.max) / t.max) * h]);
   const line = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const last = points[points.length - 1];
   return `
@@ -4122,7 +4323,7 @@ function checkinSparkline(test) {
         <polyline points="${line}"/>
         ${coords.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5"/>`).join('')}
       </svg>
-      <span class="checkin-trend-last">${last.score} · ${escapeHtml(checkinBand(test, last.score))}</span>
+      <span class="checkin-trend-last">${last.score} · ${escapeHtml(checkinResultOf(last).band)}</span>
     </div>`;
 }
 
@@ -4130,25 +4331,24 @@ function renderCheckins() {
   const trend = document.getElementById('checkinTrend');
   const list = document.getElementById('checkinHistory');
   if (!trend || !list) return;
-  trend.innerHTML = checkinSparkline('phq9') + checkinSparkline('gad7');
+  const rows = Object.keys(CHECKIN_TESTS).map(checkinSparkline).join('');
+  trend.innerHTML = rows || '<span class="item-meta">No check-ins yet. Pick a check above to start.</span>';
   const sorted = [...checkins].filter((c) => CHECKIN_TESTS[c.test]).sort((a, b) => b.createdAt - a.createdAt);
-  list.innerHTML = sorted.length
-    ? sorted
-        .map((c) => {
-          const t = CHECKIN_TESTS[c.test];
-          const when = new Date(c.createdAt);
-          return `
+  list.innerHTML = sorted
+    .map((c) => {
+      const t = CHECKIN_TESTS[c.test];
+      const when = new Date(c.createdAt);
+      return `
       <li class="item-card">
         <div class="item-main">
-          <div class="item-title">${t.short}: ${c.score} · ${escapeHtml(checkinBand(c.test, c.score))}</div>
+          <div class="item-title">${t.short}: ${c.score} · ${escapeHtml(checkinResultOf(c).band)}</div>
           <div class="item-meta">${escapeHtml(dayMonth(localDateKey(when)))} · ${escapeHtml(when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>
         </div>
         <button type="button" class="secondary-btn" data-view-checkin="${escapeHtml(c.id)}">View</button>
         <button type="button" class="icon-btn small" data-delete-checkin="${escapeHtml(c.id)}" aria-label="Delete check-in">✕</button>
       </li>`;
-        })
-        .join('')
-    : '';
+    })
+    .join('');
 }
 
 document.getElementById('checkinStart').addEventListener('click', (e) => {
@@ -4163,21 +4363,17 @@ document.getElementById('checkinForm').addEventListener('click', (e) => {
 document.getElementById('checkinForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const test = activeCheckin;
-  const t = CHECKIN_TESTS[test];
-  if (!t) return;
+  if (!CHECKIN_TESTS[test]) return;
   const form = e.target;
-  const answers = t.questions.map((_, i) => Number((form.querySelector(`input[name="q${i}"]:checked`) || {}).value));
-  if (answers.some((v) => !Number.isInteger(v))) {
+  const qs = checkinQuestions(test);
+  const picks = qs.map((_, i) => Number((form.querySelector(`input[name="q${i}"]:checked`) || {}).value));
+  if (picks.some((v) => !Number.isInteger(v))) {
     form.reportValidity();
     return;
   }
-  const entry = {
-    id: uid(),
-    test,
-    answers,
-    score: answers.reduce((sum, v) => sum + v, 0),
-    createdAt: Date.now(),
-  };
+  const answers = picks.map((pick, i) => qs[i].options[pick][1]); // stored as points
+  const entry = { id: uid(), test, answers, createdAt: Date.now() };
+  entry.score = CHECKIN_TESTS[test].result(answers).score;
   checkins.push(entry);
   save(STORAGE_KEYS.checkins, checkins);
   closeCheckinForm();

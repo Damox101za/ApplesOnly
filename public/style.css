@@ -576,7 +576,6 @@ select option {
     #goalPlanApply,
     #dataImportCheckBtn,
     #iosInstallClose,
-    .checkin-start button,
     .checkin-actions button
   ) {
   display: inline-flex;
@@ -606,7 +605,6 @@ select option {
     #goalPlanApply,
     #dataImportCheckBtn,
     #iosInstallClose,
-    .checkin-start button,
     .checkin-actions button
   ):hover {
   opacity: 0.88;
@@ -3755,10 +3753,34 @@ html[data-bg="off"] .login-bg {
 
 /* ---------- Check-in (PHQ-9 / GAD-7) ---------- */
 .checkin-start {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
   gap: 0.5rem;
   margin-bottom: 1rem;
+}
+
+.checkin-pick {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 1rem;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card, var(--background));
+  color: inherit;
+}
+
+.checkin-pick:hover {
+  background: var(--muted);
+}
+
+.checkin-pick-name {
+  font-weight: 600;
+}
+
+.checkin-pick-about {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
 }
 
 .checkin-form,
@@ -3851,9 +3873,8 @@ html[data-bg="off"] .login-bg {
   font-weight: 600;
 }
 
-.checkin-band[data-band="moderate"],
-.checkin-band[data-band="moderately severe"],
-.checkin-band[data-band="severe"] {
+.checkin-band[data-level="mid"],
+.checkin-band[data-level="high"] {
   color: var(--neg);
 }
 
