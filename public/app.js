@@ -3483,6 +3483,7 @@ function renderToday() {
   todayBanner = { title: greeting, sub: `${escapeHtml(dateLabel)} · ${sentence}` };
 
   root.innerHTML = `
+    ${dailyLogCardHTML()}
     ${totalCount ? `<div class="today-progress"><div class="progress-track" role="progressbar" aria-label="Done today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="progress-fill" style="width:${pct}%"></div></div><span>${doneCount} of ${totalCount} done</span></div>` : ''}
     <div class="kpi-strip">
       ${kpiHTML({
@@ -3527,6 +3528,7 @@ document.getElementById('todayContent').addEventListener('click', (e) => {
   const habitBtn = e.target.closest('[data-habit]');
   const moveBtn = e.target.closest('[data-reschedule]');
   if (e.target.closest('[data-ask-notify]')) return askForNotifications();
+  if (e.target.closest('[data-daily-log]')) return openDailyLog();
   const goto = e.target.closest('[data-goto]');
   if (goto) {
     if (goto.dataset.goto === 'import') {
@@ -3551,6 +3553,297 @@ document.getElementById('todayContent').addEventListener('click', (e) => {
     renderTasksAndGoals();
     renderDashboard();
   }
+});
+
+// ---------- Daily log (guided path) ----------
+// One short walk through the day: mood, habits, tasks, spending, journal.
+// Each step saves into the normal section as soon as you press Next, so
+// closing half-way loses nothing. The day's reflection is a journal entry
+// tagged "daily-log", which is also how a day counts as logged.
+const DAILY_LOG_TAG = 'daily-log';
+const DLOG_STEPS = ['mood', 'habits', 'tasks', 'spending', 'reflect', 'done'];
+const DLOG_TITLES = {
+  mood: 'How are you feeling?',
+  habits: 'Habits for today',
+  tasks: 'Your tasks',
+  spending: 'Money spent today',
+  reflect: 'Reflect on your day',
+  done: 'Day logged',
+};
+let dlog = null; // { step, mood, added: {...} } while the dialog is open
+
+function addDaysToKey(key, days) {
+  const [y, m, d] = key.split('-').map(Number);
+  return localDateKey(new Date(y, m - 1, d + days));
+}
+
+function dailyLogEntry(day = todayKey()) {
+  return journal.find((j) => (j.tags || []).includes(DAILY_LOG_TAG) && localDateKey(new Date(j.createdAt)) === day);
+}
+
+function dailyLogStreak() {
+  const days = new Set(journal.filter((j) => (j.tags || []).includes(DAILY_LOG_TAG)).map((j) => localDateKey(new Date(j.createdAt))));
+  let day = todayKey();
+  if (!days.has(day)) day = addDaysToKey(day, -1); // today not logged yet doesn't break the streak
+  let n = 0;
+  while (days.has(day)) {
+    n++;
+    day = addDaysToKey(day, -1);
+  }
+  return n;
+}
+
+function dailyLogCardHTML() {
+  const logged = dailyLogEntry();
+  const streak = dailyLogStreak();
+  const streakText = streak ? ` · ${streak}-day streak` : '';
+  return `
+    <div class="card dlog-card ${logged ? 'logged' : ''}">
+      <div class="dlog-card-text">
+        <div class="dlog-card-title">${logged ? `Today is logged ${escapeHtml(logged.mood || '')}` : 'Log your day'}</div>
+        <div class="item-meta">${logged ? `Run it again to add more${streakText}` : `2 minutes: mood, habits, tasks, spending, journal${streakText}`}</div>
+      </div>
+      <button type="button" class="${logged ? 'secondary-btn' : 'dlog-primary'}" data-daily-log>${logged ? 'Update' : 'Start'}</button>
+    </div>`;
+}
+
+function dlogTaskList() {
+  const today = todayKey();
+  return tasks
+    .filter((t) => t.status !== 'done' && t.dueDate && t.dueDate <= today)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || priorityRank(a) - priorityRank(b));
+}
+
+function dlogStepBody(step) {
+  const today = todayKey();
+  if (step === 'mood') {
+    return `
+      <div class="dlog-moods" role="radiogroup" aria-label="Mood">
+        ${MOODS.map(
+          (m) => `<button type="button" class="mood-btn ${dlog.mood === m ? 'selected' : ''}" role="radio" aria-checked="${dlog.mood === m}" data-dlog-mood="${m}">${m}</button>`
+        ).join('')}
+      </div>
+      <p class="item-meta">Pick the one closest to how today feels. It goes into your journal with your reflection.</p>`;
+  }
+  if (step === 'habits') {
+    const due = habits.filter(habitDueToday);
+    if (!due.length) return '<p class="item-meta">No habits are scheduled today. You can add habits on the Habits tab.</p>';
+    return `
+      <p class="item-meta">Tick what you did today.</p>
+      <div class="dlog-checks">
+        ${due
+          .map(
+            (h) => `
+          <label class="dlog-check">
+            <input type="checkbox" data-dlog-habit="${escapeHtml(h.id)}" ${h.log.includes(today) ? 'checked' : ''}>
+            <span>${escapeHtml(h.name)}</span>
+            <span class="item-meta">${escapeHtml(habitStreakText(h))}</span>
+          </label>`
+          )
+          .join('')}
+      </div>`;
+  }
+  if (step === 'tasks') {
+    const open = dlogTaskList();
+    return `
+      ${
+        open.length
+          ? `<p class="item-meta">Tick what you finished. Anything left moves to tomorrow if you choose.</p>
+        <div class="dlog-checks">
+          ${open
+            .map(
+              (t) => `
+            <label class="dlog-check">
+              <input type="checkbox" data-dlog-task="${escapeHtml(t.id)}">
+              <span>${escapeHtml(t.title)}</span>
+              <span class="item-meta ${t.dueDate < today ? 'overdue' : ''}">${escapeHtml(dueLabel(t.dueDate, today))}</span>
+            </label>`
+            )
+            .join('')}
+        </div>
+        <label class="dlog-inline"><input type="checkbox" id="dlogMoveLeft"> Move what’s left to tomorrow</label>`
+          : '<p class="item-meta">Nothing due today or overdue.</p>'
+      }
+      <label class="dlog-field">
+        <span>Anything to do tomorrow?</span>
+        <input type="text" id="dlogNewTask" maxlength="200" placeholder="e.g. Call the bank">
+      </label>`;
+  }
+  if (step === 'spending') {
+    const todays = expenses.filter((x) => x.date === today);
+    return `
+      <p class="item-meta">Add each purchase, or press Next if you spent nothing.</p>
+      <div class="dlog-spend">
+        <input type="number" id="dlogAmount" inputmode="decimal" min="0" step="0.01" placeholder="Amount" aria-label="Amount">
+        <select id="dlogCategory" aria-label="Category">
+          ${Object.entries(CATEGORY_LABELS).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join('')}
+        </select>
+        <input type="text" id="dlogSpendNote" maxlength="80" placeholder="What for?" aria-label="What for">
+        <button type="button" class="secondary-btn" data-dlog-add-spend>Add</button>
+      </div>
+      <ul class="dlog-spent">
+        ${todays.map((x) => `<li><span>${escapeHtml(x.note || CATEGORY_LABELS[x.category] || '')}</span><strong>${escapeHtml(fmtMoneyExact(x.amount))}</strong></li>`).join('')}
+      </ul>
+      ${todays.length ? `<p class="item-meta">Total today: <strong>${escapeHtml(fmtMoneyExact(todays.reduce((s, x) => s + x.amount, 0)))}</strong></p>` : ''}`;
+  }
+  if (step === 'reflect') {
+    return `
+      <label class="dlog-field"><span>What went well?</span><textarea id="dlogWell" rows="2" maxlength="1000"></textarea></label>
+      <label class="dlog-field"><span>What was hard?</span><textarea id="dlogHard" rows="2" maxlength="1000"></textarea></label>
+      <label class="dlog-field"><span>Anything else on your mind?</span><textarea id="dlogMind" rows="2" maxlength="2000"></textarea></label>`;
+  }
+  // done
+  const a = dlog.added;
+  const lines = [
+    dlog.mood ? `Mood: ${dlog.mood}` : '',
+    a.habits ? `${a.habits} habit${a.habits === 1 ? '' : 's'} ticked off` : '',
+    a.tasksDone ? `${a.tasksDone} task${a.tasksDone === 1 ? '' : 's'} completed` : '',
+    a.tasksMoved ? `${a.tasksMoved} task${a.tasksMoved === 1 ? '' : 's'} moved to tomorrow` : '',
+    a.taskAdded ? '1 task added for tomorrow' : '',
+    a.spend ? `${a.spend} purchase${a.spend === 1 ? '' : 's'} logged` : '',
+    a.journal ? 'Reflection saved to your journal' : '',
+  ].filter(Boolean);
+  const streak = dailyLogStreak();
+  return `
+    <p class="dlog-streak">${streak > 1 ? `${streak} days logged in a row.` : 'First day logged. Come back tomorrow to start a streak.'}</p>
+    <ul class="dlog-summary">${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`;
+}
+
+function renderDailyLog() {
+  const step = DLOG_STEPS[dlog.step];
+  const last = DLOG_STEPS.length - 1;
+  document.getElementById('dlogTitle').textContent = DLOG_TITLES[step];
+  document.getElementById('dlogProgress').innerHTML =
+    step === 'done' ? '' : `Step ${dlog.step + 1} of ${last} <span class="dlog-dots">${DLOG_STEPS.slice(0, last).map((_, i) => `<i class="${i <= dlog.step ? 'on' : ''}"></i>`).join('')}</span>`;
+  document.getElementById('dlogBody').innerHTML = dlogStepBody(step);
+  document.getElementById('dlogBack').hidden = dlog.step === 0 || step === 'done';
+  document.getElementById('dlogNext').textContent = step === 'done' ? 'Close' : step === 'reflect' ? 'Save my day' : 'Next';
+  document.getElementById('dlogBody').scrollTop = 0;
+}
+
+function openDailyLog() {
+  const existing = dailyLogEntry();
+  dlog = { step: 0, mood: existing ? existing.mood : null, added: { habits: 0, tasksDone: 0, tasksMoved: 0, taskAdded: 0, spend: 0, journal: 0 } };
+  renderDailyLog();
+  document.getElementById('dailyLogDialog').showModal();
+}
+
+function addDlogSpend() {
+  const amountInput = document.getElementById('dlogAmount');
+  const amount = Math.round(parseFloat(amountInput.value) * 100) / 100;
+  if (!(amount > 0) || amount > 1e9) {
+    amountInput.focus();
+    return false;
+  }
+  const category = document.getElementById('dlogCategory').value;
+  expenses.push({
+    id: uid(),
+    amount,
+    note: document.getElementById('dlogSpendNote').value.trim().slice(0, 80),
+    category: CATEGORY_LABELS[category] ? category : 'needs',
+    date: todayKey(),
+    time: null,
+    createdAt: Date.now(),
+  });
+  save(STORAGE_KEYS.expenses, expenses);
+  dlog.added.spend++;
+  renderMoney();
+  renderDailyLog();
+  document.getElementById('dlogAmount').focus();
+  return true;
+}
+
+// Saves the current step. Returns false to stay on it.
+function saveDlogStep(step) {
+  const body = document.getElementById('dlogBody');
+  const today = todayKey();
+  if (step === 'habits') {
+    body.querySelectorAll('[data-dlog-habit]').forEach((box) => {
+      const h = habits.find((x) => x.id === box.dataset.dlogHabit);
+      if (!h) return;
+      const has = h.log.includes(today);
+      if (box.checked && !has) {
+        h.log.push(today);
+        dlog.added.habits++;
+      } else if (!box.checked && has) h.log.splice(h.log.indexOf(today), 1);
+    });
+    save(STORAGE_KEYS.habits, habits);
+    renderHabits();
+  } else if (step === 'tasks') {
+    const tomorrow = addDaysToKey(today, 1);
+    const moveLeft = document.getElementById('dlogMoveLeft')?.checked;
+    body.querySelectorAll('[data-dlog-task]').forEach((box) => {
+      const t = tasks.find((x) => x.id === box.dataset.dlogTask);
+      if (!t) return;
+      if (box.checked) {
+        setTaskStatus(t.id, 'done');
+        dlog.added.tasksDone++;
+      } else if (moveLeft) {
+        t.dueDate = tomorrow;
+        pushTaskToCalendar(t);
+        dlog.added.tasksMoved++;
+      }
+    });
+    save(STORAGE_KEYS.tasks, tasks);
+    const title = document.getElementById('dlogNewTask').value.trim();
+    if (title && addTask({ title: title.slice(0, 200), dueDate: tomorrow })) dlog.added.taskAdded = 1;
+    renderTasksAndGoals();
+  } else if (step === 'spending') {
+    // An amount typed but not added yet still counts.
+    if (document.getElementById('dlogAmount').value.trim() && !addDlogSpend()) return false;
+  } else if (step === 'reflect') {
+    const parts = [
+      ['What went well', document.getElementById('dlogWell').value.trim()],
+      ['What was hard', document.getElementById('dlogHard').value.trim()],
+      ['On my mind', document.getElementById('dlogMind').value.trim()],
+    ].filter(([, v]) => v);
+    const text = parts.length ? parts.map(([k, v]) => `${k}: ${v}`).join('\n\n') : 'Logged my day.';
+    const existing = dailyLogEntry();
+    if (existing) {
+      existing.text = parts.length ? `${existing.text}\n\n${text}` : existing.text;
+      if (dlog.mood) existing.mood = dlog.mood;
+    } else {
+      journal.push({ id: uid(), text, mood: dlog.mood || '😐', createdAt: Date.now(), tags: [DAILY_LOG_TAG] });
+    }
+    save(STORAGE_KEYS.journal, journal);
+    dlog.added.journal = 1;
+    renderJournal();
+  }
+  return true;
+}
+
+document.getElementById('dlogBody').addEventListener('click', (e) => {
+  const mood = e.target.closest('[data-dlog-mood]');
+  if (mood) {
+    dlog.mood = mood.dataset.dlogMood;
+    renderDailyLog();
+    return;
+  }
+  if (e.target.closest('[data-dlog-add-spend]')) addDlogSpend();
+});
+document.getElementById('dlogBody').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.closest('.dlog-spend input')) {
+    e.preventDefault();
+    addDlogSpend();
+  }
+});
+document.getElementById('dlogNext').addEventListener('click', () => {
+  const step = DLOG_STEPS[dlog.step];
+  if (step === 'done') return document.getElementById('dailyLogDialog').close();
+  if (!saveDlogStep(step)) return;
+  dlog.step++;
+  renderDailyLog();
+});
+document.getElementById('dlogBack').addEventListener('click', () => {
+  if (dlog.step > 0) dlog.step--;
+  renderDailyLog();
+});
+document.getElementById('dlogClose').addEventListener('click', () => document.getElementById('dailyLogDialog').close());
+document.getElementById('dailyLogDialog').addEventListener('close', () => {
+  dlog = null;
+  renderDashboard();
+  renderToday();
+  renderBanner();
 });
 
 // ---------- Reminders ----------
