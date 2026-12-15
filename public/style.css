@@ -4135,3 +4135,21 @@ html[data-bg="off"] .login-bg {
   color: var(--primary-foreground);
   font-weight: 500;
 }
+
+@media (max-width: 767px) {
+  .dlog-primary,
+  #dlogNext,
+  #dlogBack {
+    min-height: 2.75rem;
+  }
+  .dlog-field input,
+  .dlog-field textarea,
+  .dlog-spend input,
+  .dlog-spend select {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+  .dlog-field textarea {
+    min-height: 4.5rem;
+  }
+}
