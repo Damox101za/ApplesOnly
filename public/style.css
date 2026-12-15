@@ -3931,3 +3931,9 @@ html[data-bg="off"] .login-bg {
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
+
+@media (max-width: 767px) {
+  .checkin-actions button {
+    min-height: 2.75rem;
+  }
+}
