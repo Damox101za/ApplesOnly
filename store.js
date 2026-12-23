@@ -43,6 +43,7 @@ return {1, nxt}`;
 
 const recordKey = (userId) => `lt:v1:user:${userId}`;
 const historyKey = (userId) => `lt:v1:history:${userId}`;
+const feedKey = (userId) => `lt:v1:feedkey:${userId}`; // hash of the wallpaper key (feed.js)
 
 function parseVersion(entry) {
   const a = entry.indexOf('|');
@@ -86,6 +87,16 @@ function redisBackend({ url, token }) {
     async history(userId) {
       const entries = (await command(['LRANGE', historyKey(userId), '0', String(KEEP_VERSIONS - 1)])) || [];
       return entries.map(parseVersion).filter(Boolean);
+    },
+    async loadFeedKey(userId) {
+      const saved = await command(['GET', feedKey(userId)]);
+      return saved ? JSON.parse(saved) : null;
+    },
+    async saveFeedKey(userId, value) {
+      await command(['SET', feedKey(userId), JSON.stringify(value)]);
+    },
+    async deleteFeedKey(userId) {
+      await command(['DEL', feedKey(userId)]);
     },
   };
 }
@@ -141,6 +152,14 @@ function fileBackend(file) {
         const versions = read()[historyKey(userId)];
         return Array.isArray(versions) ? versions : [];
       }),
+    loadFeedKey: (userId) => run(() => read()[feedKey(userId)] || null),
+    saveFeedKey: (userId, value) => run(() => write({ ...read(), [feedKey(userId)]: value })),
+    deleteFeedKey: (userId) =>
+      run(() => {
+        const all = read();
+        delete all[feedKey(userId)];
+        write(all);
+      }),
   };
 }
 
@@ -162,5 +181,8 @@ const isConfigured = () => Boolean(backend());
 const load = (userId) => backend().load(userId);
 const save = (userId, baseRev, data, options) => backend().save(userId, baseRev, data, options);
 const history = (userId) => backend().history(userId);
+const loadFeedKey = (userId) => backend().loadFeedKey(userId);
+const saveFeedKey = (userId, value) => backend().saveFeedKey(userId, value);
+const deleteFeedKey = (userId) => backend().deleteFeedKey(userId);
 
-module.exports = { isConfigured, load, save, history, KEEP_VERSIONS, SNAPSHOT_GAP_MS };
+module.exports = { isConfigured, load, save, history, loadFeedKey, saveFeedKey, deleteFeedKey, KEEP_VERSIONS, SNAPSHOT_GAP_MS };

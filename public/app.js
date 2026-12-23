@@ -3086,6 +3086,66 @@ versionList.addEventListener('click', async (e) => {
 
 // Only shown when this server keeps your data in your account.
 if (window.CloudSync && CloudSync.isEnabled()) versionsCard.hidden = false;
+
+// ---------- Desktop wallpaper (a read-only key; see feed.js) ----------
+const wallpaperStatus = document.getElementById('wallpaperStatus');
+const wallpaperKeyBtn = document.getElementById('wallpaperKeyBtn');
+const wallpaperOffBtn = document.getElementById('wallpaperOffBtn');
+const wallpaperKeyBox = document.getElementById('wallpaperKeyBox');
+const wallpaperKeyInput = document.getElementById('wallpaperKey');
+let wallpaperConnected = false;
+
+async function wallpaperApi(method) {
+  const res = await fetch('/api/wallpaper-key', { method, credentials: 'same-origin' });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || "Couldn't reach the server. Please try again.");
+  return json;
+}
+
+function showWallpaper({ connected, createdAt, key = '' }) {
+  wallpaperConnected = connected;
+  wallpaperStatus.textContent = connected
+    ? `Connected since ${new Date(createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}. It can read the titles of today's tasks and habits, and nothing else.`
+    : "Show today's tasks and habits on your desktop. The key can only read those titles: never your journal, money, goals or check-ins.";
+  wallpaperKeyBtn.textContent = connected ? 'New key' : 'Connect wallpaper';
+  wallpaperOffBtn.hidden = !connected;
+  wallpaperKeyInput.value = key;
+  wallpaperKeyBox.hidden = !key;
+}
+
+async function changeWallpaper(method) {
+  wallpaperKeyBtn.disabled = wallpaperOffBtn.disabled = true;
+  try {
+    showWallpaper(await wallpaperApi(method));
+  } catch (err) {
+    if (method === 'GET') wallpaperStatus.textContent = "Couldn't check the wallpaper connection.";
+    else showWarning(err.message);
+  } finally {
+    wallpaperKeyBtn.disabled = wallpaperOffBtn.disabled = false;
+  }
+}
+
+wallpaperKeyBtn.addEventListener('click', () => {
+  if (wallpaperConnected && !confirm('Make a new key? The one your wallpaper uses now stops working.')) return;
+  changeWallpaper('POST');
+});
+wallpaperOffBtn.addEventListener('click', () => {
+  if (confirm('Disconnect the wallpaper? Its key stops working straight away.')) changeWallpaper('DELETE');
+});
+document.getElementById('wallpaperCopyBtn').addEventListener('click', async (e) => {
+  if (await copyText(wallpaperKeyInput.value)) {
+    e.target.textContent = 'Copied ✓';
+    setTimeout(() => (e.target.textContent = 'Copy'), 2000);
+  } else {
+    wallpaperKeyInput.select();
+    showWarning("Couldn't copy to the clipboard. The key is selected, so copy it by hand.");
+  }
+});
+
+if (window.CloudSync && CloudSync.isEnabled()) {
+  document.getElementById('wallpaperCard').hidden = false;
+  changeWallpaper('GET');
+}
 document.getElementById('importFile').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (file) handleImportFile(file);
