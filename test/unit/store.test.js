@@ -53,6 +53,22 @@ const HOUR = 3600e3;
 
 // The same cases for each backend; `define` is test() or a parent's t.test().
 function suite(kind, define) {
+  define(`${kind}: wallpaper keys are saved, replaced and removed per account`, async () => {
+    await onBackend(kind, async () => {
+      const u = newUser();
+      const other = newUser();
+      await store.save(u, 0, 'v1');
+      assert.equal(await store.loadFeedKey(u), null);
+      await store.saveFeedKey(u, { hash: 'a', createdAt: 1 });
+      await store.saveFeedKey(other, { hash: 'o', createdAt: 1 });
+      await store.saveFeedKey(u, { hash: 'b', createdAt: 2 });
+      assert.deepEqual(await store.loadFeedKey(u), { hash: 'b', createdAt: 2 });
+      await store.deleteFeedKey(u);
+      assert.equal(await store.loadFeedKey(u), null);
+      assert.deepEqual(await store.loadFeedKey(other), { hash: 'o', createdAt: 1 });
+      assert.equal((await store.load(u)).data, 'v1', 'the synced data is untouched');
+    });
+  });
 
   define(`${kind}: saves need the current revision`, async () => {
     await onBackend(kind, async () => {

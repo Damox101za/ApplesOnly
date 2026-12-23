@@ -3200,6 +3200,27 @@ html[data-bg="off"] .login-bg {
 }
 
 /* ---------- Settings ---------- */
+.wallpaper-key {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.wallpaper-key-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.wallpaper-key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.wallpaper-key-row .secondary-btn {
+  flex: none;
+}
+
 .settings-heading:first-child {
   margin-top: 0;
 }

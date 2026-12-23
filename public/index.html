@@ -635,6 +635,25 @@
               </div>
               <ul class="version-list" id="versionList" hidden></ul>
             </div>
+            <div class="card settings-card" id="wallpaperCard" hidden>
+              <div class="setting-row">
+                <div>
+                  <div class="card-title-plain">Desktop wallpaper</div>
+                  <div class="google-status" id="wallpaperStatus" role="status">Checking…</div>
+                </div>
+                <div class="google-actions">
+                  <button type="button" id="wallpaperOffBtn" class="secondary-btn" hidden>Disconnect</button>
+                  <button type="button" id="wallpaperKeyBtn" class="secondary-btn" disabled>Connect wallpaper</button>
+                </div>
+              </div>
+              <div class="wallpaper-key" id="wallpaperKeyBox" hidden>
+                <label for="wallpaperKey">Your wallpaper key. Paste it into the wallpaper's settings now: it is only shown once.</label>
+                <div class="wallpaper-key-row">
+                  <input type="text" id="wallpaperKey" readonly autocomplete="off" spellcheck="false">
+                  <button type="button" id="wallpaperCopyBtn" class="secondary-btn">Copy</button>
+                </div>
+              </div>
+            </div>
           </section>
         </main>
       </div>

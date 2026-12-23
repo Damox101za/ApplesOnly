@@ -7,6 +7,7 @@ const ai = require('./ai');
 const auth = require('./auth');
 const gate = require('./gate');
 const dataApi = require('./data');
+const feed = require('./feed');
 const { securityHeaders } = require('./security');
 
 const port = process.env.PORT || 1337;
@@ -53,6 +54,8 @@ const server = http.createServer((req, res) => {
     }
 
     if (pathname === '/api/data') return dataApi.handle(req, res);
+    if (pathname === feed.FEED_PATH) return feed.handleFeed(req, res);
+    if (pathname === feed.KEY_PATH) return feed.handleKey(req, res);
     if (pathname.startsWith('/api/ai/')) return ai.handle(req, res, pathname);
     if (pathname === '/') pathname = '/index.html';
 

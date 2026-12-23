@@ -214,6 +214,23 @@ the first account.
   `security.js`, used by both the Node server and Vercel's middleware. Adding a
   new outside service (a script, API or frame) means adding its host there.
 
+## Desktop wallpaper
+
+**Settings → Desktop wallpaper → Connect wallpaper** makes a key that lets a
+wallpaper show today's and overdue tasks and today's habits. It appears once
+your data syncs to your account.
+
+- The key is read-only and only ever returns task and habit titles, whether each
+  is done, and whether a task is overdue. Journal, money, goals, projects and
+  check-ins are never included (`feed.js` copies out named fields, and a test
+  guards it).
+- Treat it like a password anyway: anyone who has it can read those titles.
+  **Disconnect** cancels it at once, and **New key** replaces it.
+- The server keeps only a hash of the key, so it is shown once.
+
+The wallpaper calls `GET /api/wallpaper?today=YYYY-MM-DD` with the key in an
+`Authorization: Bearer` header.
+
 ## AI helpers (currently turned off)
 
 The code for three helpers is still here — **Plan with AI** (Goals), and a

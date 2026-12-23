@@ -36,6 +36,10 @@ function decide(pathname, cookieHeader) {
   // The auth routes decide for themselves, and Vercel's own paths are not ours.
   if (pathname.startsWith('/api/auth/') || pathname.startsWith('/_vercel/')) return NEXT;
 
+  // The wallpaper feed has its own key instead of a session (feed.js). Exactly
+  // this path: /api/wallpaper-key, which hands out keys, needs a session.
+  if (pathname === '/api/wallpaper') return NEXT;
+
   const page = pathname === '/' ? '/index.html' : pathname;
 
   if (!auth.isEnabled()) {
